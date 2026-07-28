@@ -1,4 +1,4 @@
-﻿# MovieInfoBrowser.ps1  —  v1.0
+# MovieInfoBrowser.ps1  —  v1.1
 #
 # ============================================================
 # WHAT THIS DOES
@@ -54,8 +54,8 @@ $CacheFile = Join-Path $RootPrefix 'MovieInfoCache.json'
 
 # --- Batch export settings ---
 # Delay in milliseconds between TMDB API requests during batch exports to respect rate limits.
-# Range: >= 0. Recommended default: 250
-$BatchDelayMs = 250
+# Range: >= 0. Recommended default: 25
+$BatchDelayMs = 25
 
 # Delay in milliseconds to wait before retrying a failed TMDB API request.
 # Range: >= 1000. Recommended default: 3000
@@ -704,6 +704,64 @@ function Show-MovieDetails {
     Write-Host "  $($C.Prp)──────────────────────────────────────────────────────────$($C.Rst)"
 }
 
+function Show-MoviePoster {
+    param(
+        [Parameter(Mandatory)]
+        [string]$PosterUrl,
+
+        [Parameter(Mandatory)]
+        [string]$MovieTitle
+    )
+
+    if ([string]::IsNullOrWhiteSpace($PosterUrl)) {
+        Write-Host "  $($C.Dim)  No poster available for '$MovieTitle'.$($C.Rst)"
+        Start-Sleep -Milliseconds 1200
+        return
+    }
+
+    Add-Type -AssemblyName System.Windows.Forms
+    Add-Type -AssemblyName System.Drawing
+
+    $tempPath = Join-Path $env:TEMP "movie_poster_$(Get-Random).jpg"
+    try {
+        Invoke-WebRequest -Uri $PosterUrl -OutFile $tempPath -UseBasicParsing
+    } catch {
+        Write-Host "  $($C.Red)  Failed to download poster image: $_$($C.Rst)"
+        Start-Sleep -Milliseconds 1500
+        return
+    }
+
+    try {
+        $image = [System.Drawing.Image]::FromFile($tempPath)
+    } catch {
+        Write-Host "  $($C.Red)  Failed to load poster image: $_$($C.Rst)"
+        Remove-Item $tempPath -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 1500
+        return
+    }
+
+    $form = New-Object System.Windows.Forms.Form
+    $form.Text = $MovieTitle
+    $form.StartPosition = 'CenterScreen'
+    $form.FormBorderStyle = 'FixedSingle'
+    $form.MaximizeBox = $false
+    $form.Width  = $image.Width + 16
+    $form.Height = $image.Height + 39
+
+    $pictureBox = New-Object System.Windows.Forms.PictureBox
+    $pictureBox.Image = $image
+    $pictureBox.SizeMode = 'Zoom'
+    $pictureBox.Dock = 'Fill'
+
+    $form.Controls.Add($pictureBox)
+    $form.Add_FormClosed({
+        $image.Dispose()
+        Remove-Item $tempPath -Force -ErrorAction SilentlyContinue
+    })
+
+    $form.ShowDialog() | Out-Null
+}
+
 # ============================================================
 # DISPLAY: Format movie details for markdown export
 # ============================================================
@@ -841,7 +899,7 @@ function Show-StartupDashboard {
 
         Clear-Host
         Write-Host ''
-        Write-Host "  $($C.Cyn)$($C.Bld)  MOVIE INFO BROWSER$($C.Rst)                        $($C.Dim)v1.0$($C.Rst)"
+        Write-Host "  $($C.Cyn)$($C.Bld)  MOVIE INFO BROWSER$($C.Rst)                        $($C.Dim)v1.1$($C.Rst)"
         Write-Host "  $($C.Prp)══════════════════════════════════════════════════$($C.Rst)"
         Write-Host ''
         Write-Host "  $($C.Cyn)  Library:    $($C.Wht)$TotalMovies $totalWord found$($C.Rst)"
@@ -902,7 +960,7 @@ function Show-HelpScreen {
                 Write-Host "  $($C.Cyn)Last$($C.Rst)       Go to the last page"
                 Write-Host "  $($C.Cyn)M$($C.Rst)          Toggle multi-select mode"
                 Write-Host "  $($C.Cyn)F$($C.Rst)          Open filter menu"
-                Write-Host "  $($C.Cyn)E$($C.Rst)          Batch export (all movies to file)"
+                Write-Host "  $($C.Cyn)E$($C.Rst)          Export movie info (batch export to .md)"
                 Write-Host "  $($C.Cyn)Q / Queue$($C.Rst)  View your watch queue"
                 Write-Host "  $($C.Cyn)W / Watched$($C.Rst) View your watched list"
                 Write-Host "  $($C.Cyn)So / Sort$($C.Rst)  Change sort order"
@@ -916,7 +974,7 @@ function Show-HelpScreen {
                 Write-Host "  $($C.Prp)─────────────────────$($C.Rst)"
                 Write-Host "  $($C.Cyn)#$($C.Rst)          Toggle movie selection"
                 Write-Host "  $($C.Cyn)Go$($C.Rst)         Confirm and view all selected movies"
-                Write-Host "  $($C.Cyn)E$($C.Rst)          Export selected movies to markdown"
+                Write-Host "  $($C.Cyn)E$($C.Rst)          Export info for selected movies to markdown"
                 Write-Host "  $($C.Cyn)N / P$($C.Rst)      Navigate pages (selections persist)"
                 Write-Host "  $($C.Cyn)0$($C.Rst)          Cancel and clear selections"
                 Write-Host ''
@@ -935,8 +993,9 @@ function Show-HelpScreen {
                 Write-Host "  $($C.Cyn)W$($C.Rst)          Toggle watched status"
                 Write-Host "  $($C.Cyn)Q$($C.Rst)          Toggle watch queue status"
                 Write-Host "  $($C.Cyn)S / Sim$($C.Rst)    Show similar movies"
+                Write-Host "  $($C.Cyn)Po / Poster$($C.Rst) Display movie poster in a popup window"
                 Write-Host "  $($C.Cyn)Ra / Rand$($C.Rst)  Pick another random movie"
-                Write-Host "  $($C.Cyn)P / Play$($C.Rst)   Play movie with system default player"
+                Write-Host "  $($C.Cyn)P / Play$($C.Rst)   Play movie with system default player (with post-play menu)"
                 Write-Host "  $($C.Cyn)? / H$($C.Rst)      This help screen"
                 Write-Host "  $($C.Cyn)0$($C.Rst)          Back to movie list"
             }
@@ -951,16 +1010,17 @@ function Show-HelpScreen {
                 Write-Host "  $($C.Cyn)3$($C.Rst)          Delete cache entries for missing movies (entire entry,"
                 Write-Host "             including any watched/queued flags - use C in the Queue or"
                 Write-Host "             Watched views instead if you only want to clear flags)"
-                Write-Host "  $($C.Cyn)4$($C.Rst)          View cached movies list"
-                Write-Host "  $($C.Cyn)5$($C.Rst)          Re-match a cached movie (choose different TMDB result)"
-                Write-Host "  $($C.Cyn)6$($C.Rst)          Change list render delay (ms) [default: 1]"
-                Write-Host "  $($C.Cyn)7$($C.Rst)          Change page size (movies per page) [default: 45]"
-                Write-Host "  $($C.Cyn)8$($C.Rst)          Change TMDB API query batch delay (ms) [default: 250]"
-                Write-Host "  $($C.Cyn)9$($C.Rst)          Change scanning thread count [default: 4]"
+                Write-Host "  $($C.Cyn)4 / E$($C.Rst)      Export watched/queued list to a portable .json file"
+                Write-Host "  $($C.Cyn)5$($C.Rst)          View cached movies list"
+                Write-Host "  $($C.Cyn)6$($C.Rst)          Re-match a cached movie (choose different TMDB result)"
+                Write-Host "  $($C.Cyn)7$($C.Rst)          Change list render delay (ms) [default: 1]"
+                Write-Host "  $($C.Cyn)8$($C.Rst)          Change page size (movies per page) [default: 45]"
+                Write-Host "  $($C.Cyn)9$($C.Rst)          Change TMDB API query batch delay (ms) [default: 25]"
+                Write-Host "  $($C.Cyn)10$($C.Rst)         Change scanning thread count [default: 4]"
                 Write-Host "             Note: Set ThreadCount to 1 to run sequentially. Recommended"
                 Write-Host "             on single-core systems to avoid context-switching overhead."
-                Write-Host "  $($C.Cyn)E$($C.Rst)          Export watched/queued list to a portable .json file"
                 Write-Host "  $($C.Cyn)I$($C.Rst)          Import watched/queued list from a .json file"
+                Write-Host "             Supports Full import (options 1-3) and Library-only import (options 6-8)"
                 Write-Host "  $($C.Cyn)? / H$($C.Rst)      This help screen"
                 Write-Host "  $($C.Cyn)0$($C.Rst)          Back to movie list"
             }
@@ -970,13 +1030,17 @@ function Show-HelpScreen {
                 Write-Host ''
                 Write-Host "  $($C.Cyn)$($C.Bld)WATCH QUEUE SCREEN$($C.Rst)"
                 Write-Host "  $($C.Prp)──────────────────$($C.Rst)"
-                Write-Host "  $($C.Cyn)#$($C.Rst)          Remove movie(s) by number (multi: `"1 3 5`" or `"1,3,5`")"
-                Write-Host "  $($C.Cyn)I / Invert$($C.Rst) Keep only the selected numbers, remove the rest"
+                Write-Host "  $($C.Cyn)#$($C.Rst)          Remove movie(s) by number (multi: '1 3 5' or '1,3,5')"
+                Write-Host "  $($C.Cyn)I / Inv. Removal$($C.Rst) Keep only the selected numbers, remove the rest (enter 0 to cancel)"
                 Write-Host "  $($C.Cyn)X / Clear$($C.Rst)  Clear the entire queue (confirmation required)"
                 Write-Host "  $($C.Cyn)C$($C.Rst)          Clear missing movies (only clears the queue flag -"
                 Write-Host "             cache entries and metadata are kept)"
                 Write-Host "  $($C.Cyn)? / H$($C.Rst)      This help screen"
                 Write-Host "  $($C.Cyn)0$($C.Rst)          Back to movie list"
+                Write-Host ''
+                Write-Host "  $($C.Cyn)$($C.Bld)LIST IMPORT (DRAG & DROP)$($C.Rst)"
+                Write-Host "  $($C.Prp)──────────────────────────$($C.Rst)"
+                Write-Host "  Drag & drop a MIB_*.json list export file onto this window to import."
             }
             'Watched' {
                 Write-Host "  $($C.Cyn)$($C.Bld)  HELP - WATCHED LIST$($C.Rst)"
@@ -984,13 +1048,17 @@ function Show-HelpScreen {
                 Write-Host ''
                 Write-Host "  $($C.Cyn)$($C.Bld)WATCHED LIST SCREEN$($C.Rst)"
                 Write-Host "  $($C.Prp)───────────────────$($C.Rst)"
-                Write-Host "  $($C.Cyn)#$($C.Rst)          Unwatch movie(s) by number (multi: `"1 3 5`" or `"1,3,5`")"
-                Write-Host "  $($C.Cyn)I / Invert$($C.Rst) Keep only the selected numbers, unwatch the rest"
+                Write-Host "  $($C.Cyn)#$($C.Rst)          Unwatch movie(s) by number (multi: '1 3 5' or '1,3,5')"
+                Write-Host "  $($C.Cyn)I / Inv. Removal$($C.Rst) Keep only the selected numbers, unwatch the rest (enter 0 to cancel)"
                 Write-Host "  $($C.Cyn)X / Clear$($C.Rst)  Clear the entire watched list (confirmation required)"
                 Write-Host "  $($C.Cyn)C$($C.Rst)          Unwatch missing movies (only clears the watched flag -"
                 Write-Host "             cache entries and metadata are kept)"
                 Write-Host "  $($C.Cyn)? / H$($C.Rst)      This help screen"
                 Write-Host "  $($C.Cyn)0$($C.Rst)          Back to movie list"
+                Write-Host ''
+                Write-Host "  $($C.Cyn)$($C.Bld)LIST IMPORT (DRAG & DROP)$($C.Rst)"
+                Write-Host "  $($C.Prp)──────────────────────────$($C.Rst)"
+                Write-Host "  Drag & drop a MIB_*.json list export file onto this window to import."
             }
             'Match' {
                 Write-Host "  $($C.Cyn)$($C.Bld)  HELP - MOVIE MATCH RESOLUTION$($C.Rst)"
@@ -1204,13 +1272,24 @@ function Show-Statistics {
 
     Write-Host "  $($C.Prp)──────────────────────────────────────────────────────────$($C.Rst)"
     Write-Host ''
-        Write-Host "  $($C.Cyn)[E]$($C.Rst) Run full scan  |  $($C.Cyn)[0]$($C.Rst) Back to list"
+        if ($cachedCount -lt $totalMovies) {
+            Write-Host "  $($C.Cyn)[E]$($C.Rst) Run full scan  |  $($C.Cyn)[0]$($C.Rst) Back to list"
+        } else {
+            Write-Host "  $($C.Dim)[E] Run full scan (all movies cached)$($C.Rst)  |  $($C.Cyn)[0]$($C.Rst) Back to list"
+        }
         Write-Host ''
         $statsInput = Read-Host '  Enter choice'
         if ($null -eq $statsInput) { return 'none' }
         $statsTrimmed = $statsInput.Trim()
         if ($statsTrimmed -eq '0') { return 'none' }
-        if ($statsTrimmed -ieq 'e') { return 'run-export' }
+        if ($statsTrimmed -ieq 'e') {
+            if ($cachedCount -ge $totalMovies) {
+                Write-Host "  $($C.Dim)  All movies are already cached.$($C.Rst)"
+                Start-Sleep -Milliseconds 1000
+                continue
+            }
+            return 'run-export'
+        }
 
         Write-Host "  $($C.Red)Invalid option: `"$statsTrimmed`".$($C.Rst)"
         Start-Sleep -Milliseconds 1000
@@ -1298,7 +1377,7 @@ function Show-QueueView {
         $qActions = @()
         if ($sortedQueue.Count -gt 0) {
             $qActions += "$($C.Cyn)[#]$($C.Rst) Remove"
-            $qActions += "$($C.Cyn)[I]$($C.Rst)nvert"
+            $qActions += "$($C.Cyn)[I]$($C.Rst)nv. Removal"
             $qActions += "$($C.Cyn)[X]$($C.Rst) Clear All"
         }
         if ($hasMissing) {
@@ -1307,6 +1386,8 @@ function Show-QueueView {
         $qActions += "$($C.Cyn)[?]$($C.Rst) Help"
         $qActions += "$($C.Cyn)[0]$($C.Rst) Back to list"
         Write-Host "  $($qActions -join '  |  ')"
+        Write-Host ''
+        Write-Host "  $($C.Dim)Drag & drop a MIB_*.json file to import watched/queued lists.$($C.Rst)"
         Write-Host ''
 
         $qInput = Read-Host '  Enter choice'
@@ -1369,18 +1450,20 @@ function Show-QueueView {
         }
 
         # --- Invert: keep only the selected numbers, remove the rest ---
-        if ($qTrimmed -ieq 'i' -or $qTrimmed -ieq 'invert') {
+        if ($qTrimmed -ieq 'i' -or $qTrimmed -ieq 'invert' -or $qTrimmed -ieq 'inv. removal') {
             if ($sortedQueue.Count -eq 0) {
                 Write-Host "  $($C.Red)  Queue is empty.$($C.Rst)"
                 Start-Sleep -Milliseconds 800
                 continue
             }
             Write-Host "  $($C.Cyn)Enter the numbers to KEEP in the queue (space/comma separated). All others will be removed.$($C.Rst)"
-            $keepStr = Read-Host '  Keep'
+            $keepStr = Read-Host '  Keep (0 to cancel)'
             if ($null -eq $keepStr -or [string]::IsNullOrWhiteSpace($keepStr)) { continue }
+            $keepParts = @($keepStr -split '[,\s]+' | Where-Object { $_ -ne '' })
+            if ($keepParts.Count -eq 1 -and $keepParts[0] -eq '0') { continue }
             $keepNums = @()
             $keepValid = $true
-            foreach ($part in ($keepStr -split '[,\s]+' | Where-Object { $_ -ne '' })) {
+            foreach ($part in $keepParts) {
                 $kn = 0
                 if ([int]::TryParse($part, [ref]$kn) -and $kn -ge 1 -and $kn -le $sortedQueue.Count) {
                     $keepNums += $kn
@@ -1532,7 +1615,7 @@ function Show-WatchedView {
         $wActions = @()
         if ($sortedWatched.Count -gt 0) {
             $wActions += "$($C.Cyn)[#]$($C.Rst) Unwatch"
-            $wActions += "$($C.Cyn)[I]$($C.Rst)nvert"
+            $wActions += "$($C.Cyn)[I]$($C.Rst)nv. Removal"
             $wActions += "$($C.Cyn)[X]$($C.Rst) Clear All"
         }
         if ($hasMissing) {
@@ -1541,6 +1624,8 @@ function Show-WatchedView {
         $wActions += "$($C.Cyn)[?]$($C.Rst) Help"
         $wActions += "$($C.Cyn)[0]$($C.Rst) Back to list"
         Write-Host "  $($wActions -join '  |  ')"
+        Write-Host ''
+        Write-Host "  $($C.Dim)Drag & drop a MIB_*.json file to import watched/queued lists.$($C.Rst)"
         Write-Host ''
 
         $wInput = Read-Host '  Enter choice'
@@ -1603,18 +1688,20 @@ function Show-WatchedView {
         }
 
         # --- Invert: keep only the selected numbers, unwatch the rest ---
-        if ($wTrimmed -ieq 'i' -or $wTrimmed -ieq 'invert') {
+        if ($wTrimmed -ieq 'i' -or $wTrimmed -ieq 'invert' -or $wTrimmed -ieq 'inv. removal') {
             if ($sortedWatched.Count -eq 0) {
                 Write-Host "  $($C.Red)  Watched list is empty.$($C.Rst)"
                 Start-Sleep -Milliseconds 800
                 continue
             }
             Write-Host "  $($C.Cyn)Enter the numbers to KEEP as watched (space/comma separated). All others will be unwatched.$($C.Rst)"
-            $keepStr = Read-Host '  Keep'
+            $keepStr = Read-Host '  Keep (0 to cancel)'
             if ($null -eq $keepStr -or [string]::IsNullOrWhiteSpace($keepStr)) { continue }
+            $keepParts = @($keepStr -split '[,\s]+' | Where-Object { $_ -ne '' })
+            if ($keepParts.Count -eq 1 -and $keepParts[0] -eq '0') { continue }
             $keepNums = @()
             $keepValid = $true
-            foreach ($part in ($keepStr -split '[,\s]+' | Where-Object { $_ -ne '' })) {
+            foreach ($part in $keepParts) {
                 $kn = 0
                 if ([int]::TryParse($part, [ref]$kn) -and $kn -ge 1 -and $kn -le $sortedWatched.Count) {
                     $keepNums += $kn
@@ -1691,7 +1778,8 @@ function Show-WatchedView {
 function Show-SimilarMovies {
     param(
         $Details,
-        [System.Collections.Generic.List[PSCustomObject]]$AllEntries
+        [System.Collections.Generic.List[PSCustomObject]]$AllEntries,
+        [hashtable]$CacheData
     )
 
     if (-not $Details -or -not $Details.id) {
@@ -1705,15 +1793,22 @@ function Show-SimilarMovies {
 
     $similar = Get-TmdbSimilarMovies -MovieId ([int]$Details.id)
 
-    Clear-Host
-    Write-Host ''
-    Write-Host "  $($C.Cyn)$($C.Bld)  SIMILAR TO: $($movieTitle.ToUpper())$($C.Rst)"
-    Write-Host "  $($C.Prp)══════════════════════════════════════════════════════════$($C.Rst)"
-    Write-Host ''
+    while ($true) {
+        Clear-Host
+        Write-Host ''
+        Write-Host "  $($C.Cyn)$($C.Bld)  SIMILAR TO: $($movieTitle.ToUpper())$($C.Rst)"
+        Write-Host "  $($C.Prp)══════════════════════════════════════════════════════════$($C.Rst)"
+        Write-Host ''
 
-    if (-not $similar -or $similar.Count -eq 0) {
-        Write-Host "  $($C.Dim)  No similar movies found on TMDB.$($C.Rst)"
-    } else {
+        if (-not $similar -or $similar.Count -eq 0) {
+            Write-Host "  $($C.Dim)  No similar movies found on TMDB.$($C.Rst)"
+            Write-Host ''
+            Write-Host "  $($C.Prp)──────────────────────────────────────────────────────────$($C.Rst)"
+            Write-Host ''
+            [void](Read-Host '  Press Enter to go back to movie details')
+            return
+        }
+
         # Build a set of cleaned library titles for matching
         $libraryTitles = [System.Collections.Generic.HashSet[string]]::new(
             [System.StringComparer]::OrdinalIgnoreCase
@@ -1738,12 +1833,61 @@ function Show-SimilarMovies {
             $num = ($i + 1).ToString().PadLeft(2)
             Write-Host "  $($C.Cyn)$num.$($C.Rst) $($C.Wht)$sTitle$($C.Rst) $($C.Dim)($sYear)$($C.Rst)  $stars $($C.Wht)$sRate$($C.Rst)$libTag"
         }
-    }
 
-    Write-Host ''
-    Write-Host "  $($C.Prp)──────────────────────────────────────────────────────────$($C.Rst)"
-    Write-Host ''
-    [void](Read-Host '  [0] Back to movie details')
+        Write-Host ''
+        Write-Host "  $($C.Prp)──────────────────────────────────────────────────────────$($C.Rst)"
+        Write-Host ''
+        Write-Host "  $($C.Cyn)[#]$($C.Rst) Select a movie to look up details  |  $($C.Cyn)[0]$($C.Rst) Back to movie details"
+        Write-Host ''
+        $simChoice = Read-Host '  Enter choice'
+        if ($null -eq $simChoice) { return }
+        $simTrimmed = $simChoice.Trim()
+        if ($simTrimmed -eq '0') { return }
+
+        $simNum = 0
+        if ([int]::TryParse($simTrimmed, [ref]$simNum) -and $simNum -ge 1 -and $simNum -le $showCount) {
+            $selectedSim = $similar[$simNum - 1]
+            $selectedTitle = if ($selectedSim.title) { $selectedSim.title } else { 'Unknown' }
+
+            $simDetails = $null
+            $inLibEntry = $null
+            foreach ($entry in $AllEntries) {
+                $cleaned = (Clean-MovieName $entry.RelPath).Title
+                if ($cleaned -and $cleaned -ieq $selectedTitle) {
+                    $inLibEntry = $entry
+                    break
+                }
+            }
+
+            if ($inLibEntry -and $CacheData -and $CacheData.ContainsKey($inLibEntry.RelPath)) {
+                $simDetails = $CacheData[$inLibEntry.RelPath]
+            } else {
+                Write-Host ''
+                Write-Host "  $($C.Dim)Fetching details for '$selectedTitle'...$($C.Rst)"
+                $simDetails = Get-TmdbMovieDetails -MovieId ([int]$selectedSim.id)
+            }
+
+            if ($simDetails) {
+                Clear-Host
+                Write-Host ''
+                Write-Host "  $($C.Cyn)$($C.Bld)  SIMILAR MOVIE DETAILS$($C.Rst)  $($C.Dim)>  $selectedTitle$($C.Rst)"
+                Write-Host "  $($C.Prp)══════════════════════════════════════════════════════════$($C.Rst)"
+                Show-MovieDetails -Details $simDetails
+                Write-Host ''
+                Write-Host "  $($C.Prp)──────────────────────────────────────────────────────────$($C.Rst)"
+                Write-Host ''
+                Write-Host "  $($C.Cyn)[0]$($C.Rst) Back to similar movies list"
+                Write-Host ''
+                [void](Read-Host '  Press Enter to go back')
+            } else {
+                Write-Host "  $($C.Red)Could not retrieve details for '$selectedTitle'.$($C.Rst)"
+                Start-Sleep -Milliseconds 1000
+            }
+        } else {
+            Write-Host "  $($C.Red)Invalid selection: `"$simTrimmed`".$($C.Rst)"
+            Start-Sleep -Milliseconds 800
+        }
+    }
 }
 
 # ============================================================
@@ -2009,8 +2153,14 @@ function Show-ListImportMenu {
         if ($entry.RelPath) { $existingPaths[$entry.RelPath] = $true }
     }
     $inLibCount = 0
+    $watchedInLibCount = 0
+    $queuedInLibCount  = 0
     foreach ($m in $movies) {
-        if ($m.path -and $existingPaths.ContainsKey($m.path)) { $inLibCount++ }
+        if ($m.path -and $existingPaths.ContainsKey($m.path)) {
+            $inLibCount++
+            if ($m.watched -eq $true) { $watchedInLibCount++ }
+            if ($m.queued  -eq $true) { $queuedInLibCount++ }
+        }
     }
     $notInLibCount = $movies.Count - $inLibCount
 
@@ -2028,6 +2178,8 @@ function Show-ListImportMenu {
         Write-Host ''
         Write-Host "  $($C.Prp)──────────────────────────────────────────────────────────$($C.Rst)"
         Write-Host ''
+        Write-Host "  $($C.Cyn)$($C.Bld)  FULL IMPORT (CREATES MISSING STUBS)$($C.Rst)"
+        Write-Host "  $($C.Prp)───────────────────────────────────────$($C.Rst)"
         if ($watchedInFile -gt 0) {
             Write-Host "  $($C.Cyn)1$($C.Rst) - Import watched flags ($watchedInFile movies)"
         } else {
@@ -2038,9 +2190,42 @@ function Show-ListImportMenu {
         } else {
             Write-Host "  $($C.Dim)2 - Import queued flags (none in file)$($C.Rst)"
         }
-        Write-Host "  $($C.Cyn)3$($C.Rst) - Import both"
-        Write-Host "  $($C.Cyn)4$($C.Rst) - Print watched list from file"
-        Write-Host "  $($C.Cyn)5$($C.Rst) - Print queued list from file"
+        if ($watchedInFile -gt 0 -and $queuedInFile -gt 0) {
+            Write-Host "  $($C.Cyn)3$($C.Rst) - Import both"
+        } else {
+            Write-Host "  $($C.Dim)3 - Import both (requires both watched and queued)$($C.Rst)"
+        }
+        if ($watchedInFile -gt 0) {
+            Write-Host "  $($C.Cyn)4$($C.Rst) - Print watched list from file"
+        } else {
+            Write-Host "  $($C.Dim)4 - Print watched list from file (none in file)$($C.Rst)"
+        }
+        if ($queuedInFile -gt 0) {
+            Write-Host "  $($C.Cyn)5$($C.Rst) - Print queued list from file"
+        } else {
+            Write-Host "  $($C.Dim)5 - Print queued list from file (none in file)$($C.Rst)"
+        }
+
+        Write-Host ''
+        Write-Host "  $($C.Cyn)$($C.Bld)  LIBRARY-ONLY IMPORT (SKIPS MISSING MOVIES)$($C.Rst)"
+        Write-Host "  $($C.Prp)───────────────────────────────────────$($C.Rst)"
+        if ($watchedInLibCount -gt 0) {
+            Write-Host "  $($C.Cyn)6$($C.Rst) - Import watched flags (library only, $watchedInLibCount movies)"
+        } else {
+            Write-Host "  $($C.Dim)6 - Import watched flags (library only - none in file match library)$($C.Rst)"
+        }
+        if ($queuedInLibCount -gt 0) {
+            Write-Host "  $($C.Cyn)7$($C.Rst) - Import queued flags (library only, $queuedInLibCount movies)"
+        } else {
+            Write-Host "  $($C.Dim)7 - Import queued flags (library only - none in file match library)$($C.Rst)"
+        }
+        if ($watchedInLibCount -gt 0 -and $queuedInLibCount -gt 0) {
+            Write-Host "  $($C.Cyn)8$($C.Rst) - Import both (library only)"
+        } else {
+            Write-Host "  $($C.Dim)8 - Import both (library only - requires matching watched and queued)$($C.Rst)"
+        }
+
+        Write-Host ''
         Write-Host "  $($C.Cyn)0$($C.Rst) - Back (nothing is imported)"
         Write-Host ''
         Write-Host "  $($C.Dim)Imports are additive: they only add flags, never remove them.$($C.Rst)"
@@ -2049,6 +2234,8 @@ function Show-ListImportMenu {
         Write-Host ''
         $impChoice = Read-Host '  Select option'
         if ($null -eq $impChoice) { return }
+
+        $libMovies = @($movies | Where-Object { $_.path -and $existingPaths.ContainsKey($_.path) })
 
         switch ($impChoice.Trim()) {
             '1' {
@@ -2072,8 +2259,8 @@ function Show-ListImportMenu {
                 [void](Read-Host '  Press Enter to continue')
             }
             '3' {
-                if ($watchedInFile -eq 0 -and $queuedInFile -eq 0) {
-                    Write-Host "  $($C.Red)  Nothing to import from this file.$($C.Rst)"
+                if ($watchedInFile -eq 0 -or $queuedInFile -eq 0) {
+                    Write-Host "  $($C.Red)  Option not available. File must contain both watched and queued movies.$($C.Rst)"
                     Start-Sleep -Milliseconds 900
                     break
                 }
@@ -2082,10 +2269,50 @@ function Show-ListImportMenu {
                 [void](Read-Host '  Press Enter to continue')
             }
             '4' {
+                if ($watchedInFile -eq 0) {
+                    Write-Host "  $($C.Red)  No watched movies in this file to print.$($C.Rst)"
+                    Start-Sleep -Milliseconds 900
+                    break
+                }
                 Show-ImportMovieList -Movies $movies -Mode 'watched' -ExistingPaths $existingPaths
             }
             '5' {
+                if ($queuedInFile -eq 0) {
+                    Write-Host "  $($C.Red)  No queued movies in this file to print.$($C.Rst)"
+                    Start-Sleep -Milliseconds 900
+                    break
+                }
                 Show-ImportMovieList -Movies $movies -Mode 'queued' -ExistingPaths $existingPaths
+            }
+            '6' {
+                if ($watchedInLibCount -eq 0) {
+                    Write-Host "  $($C.Red)  No watched movies in this file match your library.$($C.Rst)"
+                    Start-Sleep -Milliseconds 900
+                    break
+                }
+                $res = Import-ListFlags -Movies $libMovies -CacheData $CacheData -DoWatched $true -DoQueued $false
+                Write-Host "  $($C.Grn)Library-only watched import complete: $($res.Updated) existing entrie(s) updated.$($C.Rst)"
+                [void](Read-Host '  Press Enter to continue')
+            }
+            '7' {
+                if ($queuedInLibCount -eq 0) {
+                    Write-Host "  $($C.Red)  No queued movies in this file match your library.$($C.Rst)"
+                    Start-Sleep -Milliseconds 900
+                    break
+                }
+                $res = Import-ListFlags -Movies $libMovies -CacheData $CacheData -DoWatched $false -DoQueued $true
+                Write-Host "  $($C.Grn)Library-only queue import complete: $($res.Updated) existing entrie(s) updated.$($C.Rst)"
+                [void](Read-Host '  Press Enter to continue')
+            }
+            '8' {
+                if ($watchedInLibCount -eq 0 -or $queuedInLibCount -eq 0) {
+                    Write-Host "  $($C.Red)  Option not available. File must contain matching watched and queued movies in your library.$($C.Rst)"
+                    Start-Sleep -Milliseconds 900
+                    break
+                }
+                $res = Import-ListFlags -Movies $libMovies -CacheData $CacheData -DoWatched $true -DoQueued $true
+                Write-Host "  $($C.Grn)Library-only import complete: $($res.Updated) existing entrie(s) updated.$($C.Rst)"
+                [void](Read-Host '  Press Enter to continue')
             }
             '0' { return }
             default {
@@ -2465,28 +2692,23 @@ function Show-SettingsMenu {
             Write-Host "  $($C.Dim)3 - Delete cache entries for missing movies (0)$($C.Rst)"
         }
         
-        Write-Host "  $($C.Cyn)4$($C.Rst) - View cached movies list"
+        Write-Host "  $($C.Cyn)4 / E$($C.Rst) - Export watched/queued list to .json $($C.Dim)(MIB_*.json, timestamped)$($C.Rst)"
+        Write-Host "  $($C.Cyn)5$($C.Rst) - View cached movies list"
         if ($cachedMoviesCount -gt 0) {
-            Write-Host "  $($C.Cyn)5$($C.Rst) - Re-match a cached movie (choose different TMDB result)"
+            Write-Host "  $($C.Cyn)6$($C.Rst) - Re-match a cached movie (choose different TMDB result)"
         } else {
-            Write-Host "  $($C.Dim)5 - Re-match a cached movie (cache is empty)$($C.Rst)"
+            Write-Host "  $($C.Dim)6 - Re-match a cached movie (cache is empty)$($C.Rst)"
         }
 
-        # List Export / Import
-        Write-Host ''
-        Write-Host "  $($C.Cyn)$($C.Bld)  WATCHED / QUEUE LIST EXPORT & IMPORT$($C.Rst)"
-        Write-Host "  $($C.Prp)───────────────────────────────────────$($C.Rst)"
-        Write-Host "  $($C.Cyn)E$($C.Rst) - Export watched/queued list to .json $($C.Dim)(MIB_*.json, timestamped)$($C.Rst)"
-        Write-Host "  $($C.Cyn)I$($C.Rst) - Import watched/queued list from .json $($C.Dim)(drag & drop supported)$($C.Rst)"
-        
         # Configuration Settings
         Write-Host ''
         Write-Host "  $($C.Cyn)$($C.Bld)  AESTHETICS & PERFORMANCE SETTINGS$($C.Rst)"
         Write-Host "  $($C.Prp)───────────────────────────────────────$($C.Rst)"
-        Write-Host "  $($C.Cyn)6$($C.Rst) - Change list render delay $($C.Dim)(Current: $($script:RenderDelayMs) ms) $($C.Wht)[default: 1]$($C.Rst)"
-        Write-Host "  $($C.Cyn)7$($C.Rst) - Change page size $($C.Dim)(Current: $($script:PageSize) movies) $($C.Wht)[default: 45]$($C.Rst)"
-        Write-Host "  $($C.Cyn)8$($C.Rst) - Change TMDB API query batch delay $($C.Dim)(Current: $($script:BatchDelayMs) ms) $($C.Wht)[default: 250]$($C.Rst)"
-        Write-Host "  $($C.Cyn)9$($C.Rst) - Change scanning thread count $($C.Dim)(Current: $($script:ThreadCount)) $($C.Wht)[default: 4]$($C.Rst)"
+        Write-Host "  $($C.Cyn)7$($C.Rst) - Change list render delay $($C.Dim)(Current: $($script:RenderDelayMs) ms) $($C.Wht)[default: 1]$($C.Rst)"
+        Write-Host "  $($C.Cyn)8$($C.Rst) - Change page size $($C.Dim)(Current: $($script:PageSize) movies) $($C.Wht)[default: 45]$($C.Rst)"
+        Write-Host "  $($C.Cyn)9$($C.Rst) - Change TMDB API query batch delay $($C.Dim)(Current: $($script:BatchDelayMs) ms) $($C.Wht)[default: 25]$($C.Rst)"
+        Write-Host "  $($C.Cyn)10$($C.Rst) - Change scanning thread count $($C.Dim)(Current: $($script:ThreadCount)) $($C.Wht)[default: 4]$($C.Rst)"
+        Write-Host "  $($C.Cyn)I$($C.Rst) - Import watched/queued list from .json $($C.Dim)(drag & drop supported)$($C.Rst)"
 
         Write-Host ''
         Write-Host "  $($C.Cyn)0$($C.Rst) - Back  |  $($C.Cyn)[?]$($C.Rst) Help"
@@ -2619,6 +2841,14 @@ function Show-SettingsMenu {
                 break
             }
             '4' {
+                Export-ListFlags -CacheData $CacheData
+                break
+            }
+            'e' {
+                Export-ListFlags -CacheData $CacheData
+                break
+            }
+            '5' {
                 Clear-Host
                 Write-Host ''
                 if ($cachedMoviesCount -eq 0) {
@@ -2648,7 +2878,7 @@ function Show-SettingsMenu {
                 Write-Host ''
                 [void](Read-Host '  Press Enter to go back')
             }
-            '5' {
+            '6' {
                 if ($cachedMoviesCount -eq 0) {
                     Write-Host "  $($C.Dim)  Cache is empty. Nothing to re-match.$($C.Rst)"
                     Start-Sleep -Milliseconds 1000
@@ -2690,10 +2920,6 @@ function Show-SettingsMenu {
                 Start-Sleep -Milliseconds 1000
                 break
             }
-            'e' {
-                Export-ListFlags -CacheData $CacheData
-                break
-            }
             'i' {
                 $importPath = Show-ImportDropBox
                 if ($importPath) {
@@ -2701,7 +2927,7 @@ function Show-SettingsMenu {
                 }
                 break
             }
-            '6' {
+            '7' {
                 Write-Host ''
                 $val = Read-Host "  Enter render delay in ms [default: 1]"
                 if ($null -eq $val) { break }
@@ -2724,7 +2950,7 @@ function Show-SettingsMenu {
                 }
                 break
             }
-            '7' {
+            '8' {
                 Write-Host ''
                 $val = Read-Host "  Enter page size (movies per page) [default: 45]"
                 if ($null -eq $val) { break }
@@ -2747,9 +2973,9 @@ function Show-SettingsMenu {
                 }
                 break
             }
-            '8' {
+            '9' {
                 Write-Host ''
-                $val = Read-Host "  Enter TMDB query batch delay in ms [default: 250]"
+                $val = Read-Host "  Enter TMDB query batch delay in ms [default: 25]"
                 if ($null -eq $val) { break }
                 $num = 0
                 if ([int]::TryParse($val.Trim(), [ref]$num) -and $num -ge 0) {
@@ -2770,7 +2996,7 @@ function Show-SettingsMenu {
                 }
                 break
             }
-            '9' {
+            '10' {
                 Write-Host ''
                 $val = Read-Host "  Enter thread count (concurrency) [default: 4]"
                 if ($null -eq $val) { break }
@@ -2827,6 +3053,8 @@ function Start-BatchExport {
         }
     }
 
+    $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+
     $totalCount = $EntriesToExport.Count
     $exported = 0
     $errors = 0
@@ -2842,8 +3070,20 @@ function Start-BatchExport {
 
     Clear-Host
     Write-Host ''
+    Write-Host "  $($C.Dim)Press Escape at any time to cancel.$($C.Rst)"
+    Write-Host ''
 
     for ($i = 0; $i -lt $totalCount; $i++) {
+        if ([Console]::KeyAvailable) {
+            $key = [Console]::ReadKey($true)
+            if ($key.Key -eq 'Escape') {
+                Write-Host ''
+                Write-Host "  $($C.Org)Batch export cancelled by user (Escape pressed).$($C.Rst)"
+                Start-Sleep -Milliseconds 1200
+                break
+            }
+        }
+
         $entry = $EntriesToExport[$i]
         $rel   = $entry.RelPath
         $num   = ($i + 1).ToString().PadLeft($width, '0')
@@ -2927,6 +3167,8 @@ function Start-BatchExport {
         $exported++
     }
 
+    $stopwatch.Stop()
+
     Write-Host ''
     Write-Host ''
 
@@ -2946,6 +3188,17 @@ function Start-BatchExport {
     }
 
     Write-Host "  $($C.Dim)Processed: $exported | Errors: $errors$($C.Rst)"
+    $elapsed = $stopwatch.Elapsed
+    if ($elapsed.TotalMinutes -ge 1) {
+        $elapsedStr = '{0}m {1}s {2}ms' -f [Math]::Floor($elapsed.TotalMinutes), $elapsed.Seconds, $elapsed.Milliseconds
+    } else {
+        $elapsedStr = '{0}s {1}ms' -f $elapsed.Seconds, $elapsed.Milliseconds
+    }
+    Write-Host "  $($C.Dim)Completed in $elapsedStr$($C.Rst)"
+    if ($exported -gt 0) {
+        $avgMs = [Math]::Round($stopwatch.ElapsedMilliseconds / $exported)
+        Write-Host "  $($C.Dim)Average: ${avgMs}ms per movie$($C.Rst)"
+    }
     
     if ($failedList.Count -gt 0) {
         Write-Host ''
@@ -3327,6 +3580,7 @@ $NeedsRefresh    = $true
 $SkipRender      = $false
 $DisplayEntries  = $null
 $SuppressDelay   = $false
+$script:FilterClearedMessage = $false
 
 # ============================================================
 # MAIN INTERACTIVE LOOP
@@ -3369,6 +3623,15 @@ while ($true) {
 
             $filtered = Get-FilteredEntries -AllEntries $Entries -FilterType $FilterType -FilterValue $FilterValue -CacheData $Cache
             $DisplayEntries = Get-SortedEntries -EntriesToSort $filtered -SortType $SortType -CacheData $Cache
+            if ($DisplayEntries.Count -eq 0 -and $FilterType -ne 'none') {
+                $FilterType  = 'none'
+                $FilterValue = ''
+                $FilterLabel = ''
+                $CurrentPage = 1
+                $filtered = Get-FilteredEntries -AllEntries $Entries -FilterType $FilterType -FilterValue $FilterValue -CacheData $Cache
+                $DisplayEntries = Get-SortedEntries -EntriesToSort $filtered -SortType $SortType -CacheData $Cache
+                $script:FilterClearedMessage = $true
+            }
             $NeedsRefresh = $false
         }
 
@@ -3395,6 +3658,12 @@ while ($true) {
         if ($SortType -ne 'name-asc') { $statusParts += "$($C.Ylw)Sort: $SortLabel$($C.Rst)" }
         if ($statusParts.Count -gt 0) {
             Write-Host "  $($statusParts -join '  |  ')"
+        }
+
+        if ($script:FilterClearedMessage) {
+            Write-Host "  $($C.Org)  Filter cleared - no movies matched the previous filter.$($C.Rst)"
+            Write-Host ''
+            $script:FilterClearedMessage = $false
         }
 
         # Multi-select bar
@@ -3467,7 +3736,7 @@ while ($true) {
                 $actions = @()
                 $actions += "$($C.Cyn)[#]$($C.Rst) Toggle"
                 $actions += "$($C.Cyn)[Go]$($C.Rst) Confirm"
-                $actions += "$($C.Cyn)[E]$($C.Rst)xport Sel"
+                $actions += "$($C.Cyn)[E]$($C.Rst)xport Info Sel"
                 if ($CurrentPage -gt 1) { $actions += "$($C.Cyn)[First]$($C.Rst)" } else { $actions += "$($C.Dim)[First]$($C.Rst)" }
                 if ($CurrentPage -gt 1) { $actions += "$($C.Cyn)[P]$($C.Rst)rev" } else { $actions += "$($C.Dim)[P]rev$($C.Rst)" }
                 if ($CurrentPage -lt $TotalPages) { $actions += "$($C.Cyn)[N]$($C.Rst)ext" } else { $actions += "$($C.Dim)[N]ext$($C.Rst)" }
@@ -3482,7 +3751,7 @@ while ($true) {
                 $line1 += "$($C.Cyn)[So]$($C.Rst)rt"
                 $line1 += "$($C.Cyn)[R]$($C.Rst)and"
                 $line1 += "$($C.Cyn)[St]$($C.Rst)ats"
-                $line1 += "$($C.Cyn)[E]$($C.Rst)xport"
+                $line1 += "$($C.Cyn)[E]$($C.Rst)xport Info"
                 $line1 += "$($C.Cyn)[Q]$($C.Rst)ueue"
                 $line1 += "$($C.Cyn)[W]$($C.Rst)atched"
                 $line1 += "$($C.Cyn)[Se]$($C.Rst)ttings"
@@ -3527,6 +3796,8 @@ while ($true) {
                     if ($Cache[$rel].queued -eq $true) {
                         $indicators += " $($C.Ylw)[Q]$($C.Rst)"
                     }
+                } else {
+                    $indicators += " $($C.Red)[Uncached]$($C.Rst)"
                 }
 
                 # Clear line first
@@ -3575,6 +3846,8 @@ while ($true) {
                         if ($Cache[$rel].queued -eq $true) {
                             $indicators += " $($C.Ylw)[Q]$($C.Rst)"
                         }
+                    } else {
+                        $indicators += " $($C.Red)[Uncached]$($C.Rst)"
                     }
 
                     if ($entry.IsRecursed) {
@@ -3595,7 +3868,7 @@ while ($true) {
                 $actions = @()
                 $actions += "$($C.Cyn)[#]$($C.Rst) Toggle"
                 $actions += "$($C.Cyn)[Go]$($C.Rst) Confirm"
-                $actions += "$($C.Cyn)[E]$($C.Rst)xport Sel"
+                $actions += "$($C.Cyn)[E]$($C.Rst)xport Info Sel"
                 if ($CurrentPage -gt 1) { $actions += "$($C.Cyn)[First]$($C.Rst)" } else { $actions += "$($C.Dim)[First]$($C.Rst)" }
                 if ($CurrentPage -gt 1) { $actions += "$($C.Cyn)[P]$($C.Rst)rev" } else { $actions += "$($C.Dim)[P]rev$($C.Rst)" }
                 if ($CurrentPage -lt $TotalPages) { $actions += "$($C.Cyn)[N]$($C.Rst)ext" } else { $actions += "$($C.Dim)[N]ext$($C.Rst)" }
@@ -3610,7 +3883,7 @@ while ($true) {
                 $line1 += "$($C.Cyn)[So]$($C.Rst)rt"
                 $line1 += "$($C.Cyn)[R]$($C.Rst)and"
                 $line1 += "$($C.Cyn)[St]$($C.Rst)ats"
-                $line1 += "$($C.Cyn)[E]$($C.Rst)xport"
+                $line1 += "$($C.Cyn)[E]$($C.Rst)xport Info"
                 $line1 += "$($C.Cyn)[Q]$($C.Rst)ueue"
                 $line1 += "$($C.Cyn)[W]$($C.Rst)atched"
                 $line1 += "$($C.Cyn)[Se]$($C.Rst)ttings"
@@ -4055,10 +4328,10 @@ while ($true) {
             }
 
             # Detail view controls
-            if ($details -and $details.watched -eq $true) { $watchLabel = "Un[W]atch" } else { $watchLabel = "[W]atched" }
-            if ($details -and $details.queued -eq $true) { $queueLabel = "De[Q]ueue" } else { $queueLabel = "[Q]ueue" }
+            if ($details -and $details.watched -eq $true) { $watchLabel = "Un$($C.Cyn)[W]$($C.Rst)atch" } else { $watchLabel = "$($C.Cyn)[W]$($C.Rst)atched" }
+            if ($details -and $details.queued -eq $true) { $queueLabel = "De$($C.Cyn)[Q]$($C.Rst)ueue" } else { $queueLabel = "$($C.Cyn)[Q]$($C.Rst)ueue" }
 
-            Write-Host "  $($C.Cyn)[Re]$($C.Rst)fresh  |  $($C.Cyn)$watchLabel$($C.Rst)  |  $($C.Cyn)$queueLabel$($C.Rst)  |  $($C.Cyn)[S]$($C.Rst)imilar  |  $($C.Cyn)[Ra]$($C.Rst)nd  |  $($C.Cyn)[P]$($C.Rst)lay  |  $($C.Cyn)[?]$($C.Rst) Help  |  $($C.Cyn)[0]$($C.Rst) Back"
+            Write-Host "  $($C.Cyn)[Re]$($C.Rst)fresh  |  $watchLabel  |  $queueLabel  |  $($C.Cyn)[S]$($C.Rst)imilar  |  $($C.Cyn)[Po]$($C.Rst)ster  |  $($C.Cyn)[Ra]$($C.Rst)nd  |  $($C.Cyn)[P]$($C.Rst)lay  |  $($C.Cyn)[?]$($C.Rst) Help  |  $($C.Cyn)[0]$($C.Rst) Back"
             Write-Host ''
             $detailInput = Read-Host '  Enter choice'
             if ($null -eq $detailInput) { break }
@@ -4145,12 +4418,14 @@ while ($true) {
                 foreach ($ext in $videoExtensions) {
                     $videoFiles += @(Get-ChildItem -LiteralPath $movieFolder -Filter $ext -File -ErrorAction SilentlyContinue)
                 }
+                $targetVideoFile = $null
                 if ($videoFiles.Count -eq 0) {
                     Write-Host "  $($C.Red)  No video files found in this folder.$($C.Rst)"
                     Start-Sleep -Milliseconds 1200
                 } elseif ($videoFiles.Count -eq 1) {
-                    Write-Host "  $($C.Grn)  Playing: $($videoFiles[0].Name)$($C.Rst)"
-                    Start-Process $videoFiles[0].FullName
+                    $targetVideoFile = $videoFiles[0]
+                    Write-Host "  $($C.Grn)  Playing: $($targetVideoFile.Name)$($C.Rst)"
+                    Start-Process $targetVideoFile.FullName
                     Start-Sleep -Milliseconds 800
                 } else {
                     Write-Host ''
@@ -4166,9 +4441,71 @@ while ($true) {
                     $vPick = Read-Host '  Select file to play'
                     $vNum = 0
                     if ([int]::TryParse($vPick.Trim(), [ref]$vNum) -and $vNum -ge 1 -and $vNum -le $sortedVideos.Count) {
-                        Write-Host "  $($C.Grn)  Playing: $($sortedVideos[$vNum - 1].Name)$($C.Rst)"
-                        Start-Process $sortedVideos[$vNum - 1].FullName
+                        $targetVideoFile = $sortedVideos[$vNum - 1]
+                        Write-Host "  $($C.Grn)  Playing: $($targetVideoFile.Name)$($C.Rst)"
+                        Start-Process $targetVideoFile.FullName
                         Start-Sleep -Milliseconds 800
+                    }
+                }
+
+                if ($targetVideoFile) {
+                    while ($true) {
+                        Write-Host ''
+                        Write-Host "  $($C.Prp)──────────────────────────────────────────────────────────$($C.Rst)"
+                        Write-Host "  $($C.Cyn)$($C.Bld)  POST-PLAY OPTIONS$($C.Rst)"
+                        Write-Host "  $($C.Prp)──────────────────────────────────────────────────────────$($C.Rst)"
+                        $postActions = @()
+                        $postActions += "$($C.Cyn)[W]$($C.Rst) Mark as watched"
+                        $postActions += "$($C.Cyn)[D]$($C.Rst) Dequeue"
+                        $postActions += "$($C.Cyn)[B]$($C.Rst) Both (watch + dequeue)"
+                        $postActions += "$($C.Cyn)[P]$($C.Rst) Play again"
+                        $postActions += "$($C.Cyn)[0]$($C.Rst) Back to details"
+                        Write-Host "  $($postActions -join '  |  ')"
+                        Write-Host ''
+                        $postInput = Read-Host '  Enter choice'
+                        if ($null -eq $postInput) { break }
+                        $postTrimmed = $postInput.Trim()
+
+                        if ($postTrimmed -eq '0') { break }
+                        if ($postTrimmed -ieq 'w') {
+                            if ($details) {
+                                $details | Add-Member -NotePropertyName 'watched' -NotePropertyValue $true -Force
+                                $Cache[$selRel] = $details
+                                Save-Cache -CacheData $Cache
+                                Write-Host "  $($C.Grn)  Marked as watched.$($C.Rst)"
+                                Start-Sleep -Milliseconds 600
+                            }
+                            continue
+                        }
+                        if ($postTrimmed -ieq 'd') {
+                            if ($details) {
+                                $details | Add-Member -NotePropertyName 'queued' -NotePropertyValue $false -Force
+                                $Cache[$selRel] = $details
+                                Save-Cache -CacheData $Cache
+                                Write-Host "  $($C.Grn)  Removed from queue.$($C.Rst)"
+                                Start-Sleep -Milliseconds 600
+                            }
+                            continue
+                        }
+                        if ($postTrimmed -ieq 'b') {
+                            if ($details) {
+                                $details | Add-Member -NotePropertyName 'watched' -NotePropertyValue $true -Force
+                                $details | Add-Member -NotePropertyName 'queued' -NotePropertyValue $false -Force
+                                $Cache[$selRel] = $details
+                                Save-Cache -CacheData $Cache
+                                Write-Host "  $($C.Grn)  Marked as watched and removed from queue.$($C.Rst)"
+                                Start-Sleep -Milliseconds 600
+                            }
+                            continue
+                        }
+                        if ($postTrimmed -ieq 'p') {
+                            Write-Host "  $($C.Grn)  Playing again: $($targetVideoFile.Name)$($C.Rst)"
+                            Start-Process $targetVideoFile.FullName
+                            Start-Sleep -Milliseconds 800
+                            continue
+                        }
+                        Write-Host "  $($C.Red)Invalid option: `"$postTrimmed`".$($C.Rst)"
+                        Start-Sleep -Milliseconds 600
                     }
                 }
                 continue
@@ -4177,7 +4514,21 @@ while ($true) {
             # --- Similar movies ---
             if ($detailTrimmed -ieq 's' -or $detailTrimmed -ieq 'sim' -or $detailTrimmed -ieq 'similar') {
                 if ($details) {
-                    Show-SimilarMovies -Details $details -AllEntries $Entries
+                    Show-SimilarMovies -Details $details -AllEntries $Entries -CacheData $Cache
+                }
+                continue
+            }
+
+            # --- Poster ---
+            if ($detailTrimmed -ieq 'po' -or $detailTrimmed -ieq 'poster') {
+                if ($details -and $details.poster_path) {
+                    $imageBaseUrl = 'https://image.tmdb.org/t/p/w780'
+                    $fullPosterUrl = "$imageBaseUrl$($details.poster_path)"
+                    $posterTitle = if ($details.title) { $details.title } else { 'Unknown' }
+                    Show-MoviePoster -PosterUrl $fullPosterUrl -MovieTitle $posterTitle
+                } else {
+                    Write-Host "  $($C.Dim)  No poster available for this movie.$($C.Rst)"
+                    Start-Sleep -Milliseconds 1200
                 }
                 continue
             }
