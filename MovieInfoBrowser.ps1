@@ -4522,7 +4522,7 @@ while ($true) {
             # --- Poster ---
             if ($detailTrimmed -ieq 'po' -or $detailTrimmed -ieq 'poster') {
                 if ($details -and $details.poster_path) {
-                    $imageBaseUrl = 'https://image.tmdb.org/t/p/w780'
+                    $imageBaseUrl = 'https://image.tmdb.org/t/p/w500'
                     $fullPosterUrl = "$imageBaseUrl$($details.poster_path)"
                     $posterTitle = if ($details.title) { $details.title } else { 'Unknown' }
                     Show-MoviePoster -PosterUrl $fullPosterUrl -MovieTitle $posterTitle
