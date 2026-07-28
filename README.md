@@ -2,22 +2,33 @@
 
 MovieInfoBrowser is an interactive, colorized PowerShell console utility designed for cataloging, searching, and managing local movie directories. It integrates with The Movie Database (TMDB) API to fetch metadata, cache it locally, and provide a feature-rich terminal user interface.
 
+## What's New in v1.1
+
+- **Similar-movie lookup**: interactive, browsable TMDB suggestion list — results are never written to your local cache
+- **Post-play action menu**: mark watched, toggle queue, play another file, or find similar movies right after your player exits
+- **Poster viewer**: open the TMDB poster in a desktop window from any detail screen
+- **Batch export polish**: Escape cancels mid-batch, elapsed time + per-movie average on completion, 25 ms default API delay
+- **UX polish**: red `[Uncached]` indicator, cyan bracket highlighting, empty-filter auto-clear, greyed-out unavailable options, 0-to-cancel on invert prompts
+
 ## Features
 
-- **Interactive Console UI**: A fully keyboard-driven menu system with dynamic paginated listings, page boundaries, and colorized directory path rendering. No-op commands (e.g. pressing `prev` on the first page) re-prompt instantly without redrawing the list.
+- **Interactive Console UI**: A fully keyboard-driven menu system with dynamic paginated listings, page boundaries, and colorized directory path rendering. No-op commands (e.g. pressing `prev` on the first page) re-prompt instantly without redrawing the list. Uncached entries carry a red `[Uncached]` tag; active key letters are highlighted in cyan.
 - **TMDB API Integration**: Automatically queries TMDB for movie information, including titles, release years, runtimes, genres, ratings, and budgets.
 - **Local JSON Caching**: Stores metadata locally to speed up cataloging and avoid redundant network requests.
+- **Similar Movie Discovery**: Press `S` on any detail view to pull TMDB's similar-movie suggestions into an interactive pick-list. Open a suggestion's full details, jump back to the list, and pick another — suggestion results are fetched live and never written to your cache.
+- **Poster Viewer**: Press `Po` on a detail view to open the movie's poster (w780) in a resizable desktop window.
 - **Smart Disambiguation**: Interactive search resolution that prompts the user for matches on low-confidence folders, featuring an optional unattended auto-pick mode for batch imports.
-- **Library Statistics**: Displays key metrics including average ratings, oldest and newest movies, total runtime breakdown, and a horizontal bar chart illustrating genre distribution.
-- **Batch Exporting**: Generates detailed Markdown reports (`MovieInfoReport.md`) cataloging your entire library. Force-refetch mode always preserves watched/queued flags, and failed re-fetches keep the old cache entry.
+- **Library Statistics**: Displays key metrics including average ratings, oldest and newest movies, total runtime breakdown, and a horizontal bar chart illustrating genre distribution. When every movie in the library is already cached, the export option is greyed out and blocked with an explanatory message.
+- **Batch Exporting**: Generates detailed Markdown reports (`MovieInfoReport.md`) cataloging your entire library. Force-refetch mode always preserves watched/queued flags, and failed re-fetches keep the old cache entry. Press **Escape** at any point to cancel a running batch cleanly; completed exports report total elapsed time and a per-movie average.
 - **Watch Queue & Watched List**: Dedicated full-screen views for both the watch queue (`Q`) and the watched list (`W`), with total runtimes, greyed-out `[MISSING]` entries for movies no longer on disk, and bulk management:
   - `#` — remove/unwatch individual movies (multi-number input: `1 3 5` or `1,3,5`)
-  - `I` / `Invert` — keep only the selected numbers, remove everything else
+  - `I` / `Invert` ("Inv. Removal") — keep only the selected numbers, remove everything else
   - `X` / `Clear` — wipe the entire list (confirmation required)
   - `C` — clear only missing movies (clears the flag only; cache entries and metadata are kept)
-- **Portable List Export/Import**: Export your watched list, queue, or both to a timestamped portable JSON file (`MIB_Watched_2026-07-19_14-30-25.json`) and import it on any machine or after a cache reset. Importing works via the Settings menu or by **dragging & dropping the .json file onto the terminal window at almost any prompt**. Imports are additive (flags are only ever added, never removed), show a summary of the file's contents, let you print the contained lists (entries already in your library are greyed out), and create stub entries for movies not found locally — shown as `[MISSING]` until the folder exists again.
-- **Direct Video Playback**: Triggers the system's default media player (such as VLC) directly from the movie detail screen to play the corresponding movie file.
-- **Advanced Filters and Sorting**: Filter the directory list by watched status, cache status, top-level/nested folders, and specific genres. Sort by title, rating, release year, or runtime.
+  - `0` — cancel out of any of these prompts without making changes
+- **Portable List Export/Import**: Export your watched list, queue, or both to a timestamped portable JSON file (`MIB_Watched_2026-07-19_14-30-25.json`) and import it on any machine or after a cache reset. Importing works via the Settings menu or by **dragging & dropping the .json file onto the terminal window at almost any prompt** (the queue and watched menus print a hint so the shortcut is discoverable). Imports are additive (flags are only ever added, never removed), show a summary of the file's contents, let you print the contained lists (entries already in your library are greyed out), offer **library-only import** modes that skip missing movies instead of creating stubs, and create stub entries for movies not found locally in full-import mode — shown as `[MISSING]` until the folder exists again.
+- **Direct Video Playback**: Triggers the system's default media player (such as VLC) directly from the movie detail screen. When the player exits, a **post-play menu** lets you mark the movie watched, toggle its queue flag, play another file, or look up similar movies — without returning to the list first.
+- **Advanced Filters and Sorting**: Filter the directory list by watched status, cache status, top-level/nested folders, and specific genres. Sort by title, rating, release year, or runtime. If your filters leave an empty list, they are automatically cleared with a one-time notice so you never land on a dead screen.
 - **On-Demand Directory Rescanning**: Automatically rescans the filesystem when views are refreshed, keeping the UI in sync if files are added or deleted during execution.
 - **Startup Integrity Warnings**: Missing queued and watched movies are flagged at startup, each with a prompt to clear their flags (cache entries are kept).
 
@@ -44,7 +55,7 @@ The script uses a configuration block at the beginning to handle directory parsi
 - `$ThreadCount`: Number of concurrent threads (RunspacePool) used for directory scanning. Set to `1` to run sequentially, which is recommended for single-core environments to avoid thread context-switching bottlenecks.
 - `$PageSize`: Number of movies shown per page in the list view.
 - `$RenderDelayMs`: Line-by-line render delay for the fade-in effect. Set to `0` to disable.
-- `$BatchDelayMs`: Delay between TMDB requests during batch exports (rate limiting).
+- `$BatchDelayMs`: Delay between TMDB requests during batch exports (rate limiting). Default: `25` ms.
 - `$VideoExtensions`: Array of video file extensions (e.g. `.mp4`, `.mkv`) used to identify valid movie folders.
 - `$ExcludeFolders`: Array of folder names to exclude from directory scanning.
 
@@ -66,11 +77,13 @@ Local settings are preserved directly inside the `MovieInfoBrowser.ps1` script f
   - **1**: Clear ALL cache — movies marked as watched or queued are **always kept**.
   - **2**: Clear cache for specific movies. Supports multi-number input (`1 3 5`) and inversion (`I 1 3 5` clears everything *except* 1, 3, and 5). This removes the entire cache entry, including flags.
   - **3**: Delete cache entries for missing movies — permanently removes the **entire** entry, including watched/queued flags. Use `C` in the Queue/Watched views instead if you only want to clear flags.
-  - **6**: Change the list render delay (milliseconds). Default: `1` ms. Setting to `0` ms disables the line-by-line print delay.
-  - **7**: Change the page size (number of movies shown per page). Default: `45`.
-  - **8**: Change the TMDB API batch delay (milliseconds). Default: `250` ms.
-  - **9**: Change the scanning thread count (concurrency). Default: `4`. Set to `1` on single-core systems.
-  - **E**: Export watched/queued list to a portable `.json` file (choose watched only, queued only, or both; filename reflects the choice plus a date/time stamp).
+  - **4 / E**: Export watched/queued list to a portable `.json` file (choose watched only, queued only, or both; filename reflects the choice plus a date/time stamp).
+  - **5**: View the cached movies list.
+  - **6**: Re-match a cached movie to a different TMDB result.
+  - **7**: Change the list render delay (milliseconds). Default: `1` ms. Setting to `0` ms disables the line-by-line print delay.
+  - **8**: Change the page size (number of movies shown per page). Default: `45`.
+  - **9**: Change the TMDB API batch delay (milliseconds). Default: `25` ms.
+  - **10**: Change the scanning thread count (concurrency). Default: `4`. Set to `1` on single-core systems.
   - **I**: Import a watched/queued list `.json` file — shows a rounded drag-and-drop box; paste a path, drag a file in, or press Enter to auto-detect the newest `MIB_*.json` in the script folder.
 - **? / H**: Open the help manual.
 - **0**: Clear current filters (if active) or return to the startup dashboard.
@@ -79,23 +92,27 @@ Local settings are preserved directly inside the `MovieInfoBrowser.ps1` script f
 Dragging a `MIB_*.json` list export onto the terminal window while at the **startup dashboard, main movie list, watch queue, watched list, settings menu, or movie detail prompt** automatically opens the import screen for that file. Incompatible files show a clear error and return you to where you were.
 
 ### Import Screen
-- Shows a summary: export date, type (watched/queued/both), movie counts, how many entries exist in your current library.
-- **1 / 2 / 3**: Import watched flags, queued flags, or both.
-- **4 / 5**: Print the watched or queued list contained in the file. Greyed-out entries already exist in your library (the flag is applied to their existing cache entry); `[NEW]` entries get a stub cache entry and appear as `[MISSING]` until the folder exists again.
+- Shows a summary: export date, type (watched/queued/both), movie counts, and how many entries exist in your current library vs. not found locally.
+- **1 / 2 / 3**: Full import — apply watched flags, queued flags, or both. Movies not found locally get a stub cache entry and appear as `[MISSING]` until the folder exists again.
+- **4 / 5**: Print the watched or queued list contained in the file. Greyed-out entries already exist in your library (the flag is applied to their existing cache entry); `[NEW]` entries would get stubs.
+- **6 / 7 / 8**: Library-only import — apply watched flags, queued flags, or both, but only to movies present in your local folders. Missing movies are skipped entirely (no stubs created).
 - **0**: Go back without importing anything.
+
+All imports are additive: they only ever add flags, never remove them.
 
 ### Movie Details Screen
 - **Re / Refresh**: Force update/overwrite the movie's TMDB metadata (watched/queued flags are preserved).
 - **W / Watched**: Toggle the movie's watched status.
 - **Q / Queue**: Toggle watch queue status.
-- **S / Sim**: Display similar movies found on TMDB.
+- **S / Sim**: Fetch similar movies from TMDB into an interactive pick-list — open a suggestion's details, then return to the list to pick another. Suggestions are never written to cache.
+- **Po / Poster**: Open the movie's poster in a desktop window.
 - **Ra / Rand**: Re-roll and select another random movie.
-- **P / Play**: Run the target movie file in the system default media player.
+- **P / Play**: Run the target movie file in the system default media player. After the player exits, a post-play menu offers: mark watched, toggle queue, play another file, or find similar movies.
 - **0**: Go back to the movie list.
 
 ### Batch Operations
 - **M**: Toggle multi-select mode. Mark individual movies and press `Go` to view or `E` to export the selection.
-- **E**: Trigger batch export from the main list. When asked "Use cached data for already-fetched movies?", answering `n` force-refetches everything from TMDB — watched/queued flags are carried over onto the fresh data, and any movie that fails to re-fetch keeps its old cache entry.
+- **E** (`[E]xport Info`): Trigger batch export from the main list. When asked "Use cached data for already-fetched movies?", answering `n` force-refetches everything from TMDB — watched/queued flags are carried over onto the fresh data, and any movie that fails to re-fetch keeps its old cache entry. Press **Escape** at any point during the batch to cancel cleanly; finished exports report total elapsed time and a per-movie average.
 
 ## Troubleshooting
 
