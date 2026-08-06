@@ -487,28 +487,32 @@ function Resolve-TmdbMovie {
         }
     }
 
-    if ($results.Count -eq 0) {
-        if (-not $Silent) { Write-Host "$($C.Red)  No TMDB results found for: `"$title`"$($C.Rst)" }
-        $Script:LastApiError = "No TMDB results found"
-        return $null
-    }
-
     $selectedId = $null
     $selectedType = 'movie'
-    $topResult = $results[0]
-    $topTitle  = $topResult.title
+    $topResult = $null
+    $topTitle  = $null
     $isConfident = $false
 
-    if ($topTitle -and $title) {
-        $nTop   = $topTitle.ToLower().Trim()
-        $nQuery = $title.ToLower().Trim()
-        if ($nTop -eq $nQuery -or $nTop.Contains($nQuery) -or $nQuery.Contains($nTop)) {
-            $isConfident = $true
+    if ($results.Count -gt 0) {
+        $topResult = $results[0]
+        $topTitle  = $topResult.title
+        if ($topTitle -and $title) {
+            $nTop   = $topTitle.ToLower().Trim()
+            $nQuery = $title.ToLower().Trim()
+            if ($nTop -eq $nQuery -or $nTop.Contains($nQuery) -or $nQuery.Contains($nTop)) {
+                $isConfident = $true
+            }
+        }
+    } else {
+        if ($Unattended -or $Silent) {
+            if (-not $Silent) { Write-Host "$($C.Red)  No TMDB results found for: `"$title`"$($C.Rst)" }
+            $Script:LastApiError = "No TMDB results found"
+            return $null
         }
     }
 
-    if ($results.Count -eq 1) {
-        # Only one result returned - auto-select it and bypass the prompt
+    if ($results.Count -eq 1 -and -not $ForceRefresh) {
+        # Only one result returned - auto-select it and bypass the prompt (unless user explicitly requested ForceRefresh)
         $selectedId = $topResult.id
         if ($topResult.media_type) { $selectedType = $topResult.media_type }
         if ($topResult.release_date -and $topResult.release_date.Length -ge 4) { $releaseYear = $topResult.release_date.Substring(0, 4) } else { $releaseYear = '????' }
@@ -520,8 +524,12 @@ function Resolve-TmdbMovie {
         if (-not $Silent) { Write-Host "$($C.Dim)  Matched: $($topResult.title) ($releaseYear)$($C.Rst)" }
     } elseif ($Unattended) {
         # Auto-pick top result
-        $selectedId = $topResult.id
-        if ($topResult.media_type) { $selectedType = $topResult.media_type }
+        if ($results.Count -gt 0) {
+            $selectedId = $topResult.id
+            if ($topResult.media_type) { $selectedType = $topResult.media_type }
+        } else {
+            return $null
+        }
     } else {
         $showCount = [Math]::Min(5, $results.Count)
         $manualQuery = ''
@@ -531,18 +539,24 @@ function Resolve-TmdbMovie {
             Write-Host ''
             Write-Host "  $($C.Cyn)$($C.Bld)  RESOLVE MOVIE MATCH$($C.Rst)  $($C.Dim)>  $FolderName$($C.Rst)"
             Write-Host "  $($C.Prp)══════════════════════════════════════════════════════════$($C.Rst)"
-            for ($i = 0; $i -lt $showCount; $i++) {
-                $r = $results[$i]
-                if ($r.release_date -and $r.release_date.Length -ge 4) { $rYear = $r.release_date.Substring(0, 4) } else { $rYear = '????' }
-                if ($r.overview -and $r.overview.Length -gt 80) {
-                    $rOverview = $r.overview.Substring(0, 80) + '...'
-                } elseif ($r.overview) {
-                    $rOverview = $r.overview
-                } else {
-                    $rOverview = 'No description available'
+            if ($results.Count -eq 0) {
+                Write-Host "  $($C.Org)  No automatic TMDB results found for folder: `"$title`"$($C.Rst)"
+                Write-Host "  $($C.Dim)  Press M for Manual Search to look up any title directly.$($C.Rst)"
+                Write-Host ''
+            } else {
+                for ($i = 0; $i -lt $showCount; $i++) {
+                    $r = $results[$i]
+                    if ($r.release_date -and $r.release_date.Length -ge 4) { $rYear = $r.release_date.Substring(0, 4) } else { $rYear = '????' }
+                    if ($r.overview -and $r.overview.Length -gt 80) {
+                        $rOverview = $r.overview.Substring(0, 80) + '...'
+                    } elseif ($r.overview) {
+                        $rOverview = $r.overview
+                    } else {
+                        $rOverview = 'No description available'
+                    }
+                    Write-Host "  $($C.Cyn)$($i + 1)$($C.Rst) - $($C.Wht)$($r.title)$($C.Rst) $($C.Dim)($rYear)$($C.Rst)"
+                    Write-Host "      $($C.Dim)$rOverview$($C.Rst)"
                 }
-                Write-Host "  $($C.Cyn)$($i + 1)$($C.Rst) - $($C.Wht)$($r.title)$($C.Rst) $($C.Dim)($rYear)$($C.Rst)"
-                Write-Host "      $($C.Dim)$rOverview$($C.Rst)"
             }
             Write-Host "$($C.Prp)  ──────────────────────────────────────────────────$($C.Rst)"
             $actions = @()
@@ -555,7 +569,11 @@ function Resolve-TmdbMovie {
             $actions += "$($C.Cyn)[0]$($C.Rst) Cancel"
             Write-Host "  $($actions -join '  |  ')"
             Write-Host ''
-            $pick = Read-Host "  Select [1-$showCount]"
+            if ($showCount -gt 0) {
+                $pick = Read-Host "  Select [1-$showCount]"
+            } else {
+                $pick = Read-Host "  Select option"
+            }
             if ($null -eq $pick) {
                 $Script:LastApiError = "Cancelled by user"
                 Clear-Host
