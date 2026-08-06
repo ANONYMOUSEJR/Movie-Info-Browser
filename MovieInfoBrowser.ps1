@@ -1,4 +1,4 @@
-# MovieInfoBrowser.ps1  —  v1.1
+# MovieInfoBrowser.ps1  —  v1.2
 #
 # ============================================================
 # WHAT THIS DOES
@@ -35,7 +35,7 @@ $RootPrefix = $ScriptDir.TrimEnd('\')
 # ============================================================
 
 # --- TMDB API Key (Supports either v3 API Key OR v4 API Read Access Token) ---
-$TmdbApiKey = 'INPUT_API_KEY_HERE'
+$TmdbApiKey = 'YOUR_API_KEY_HERE'
 
 # --- Page size ---
 # Number of movies to display per page in the interactive list.
@@ -490,6 +490,7 @@ function Resolve-TmdbMovie {
         $selectedId = $topResult.id
     } else {
         $showCount = [Math]::Min(5, $results.Count)
+        $manualQuery = ''
         while ($true) {
             # Clear host and draw the selection UI
             Clear-Host
@@ -512,8 +513,9 @@ function Resolve-TmdbMovie {
             Write-Host "$($C.Prp)  ──────────────────────────────────────────────────$($C.Rst)"
             $actions = @()
             if ($showCount -lt $results.Count) {
-                $actions += "$($C.Cyn)[M]$($C.Rst)ore"
+                $actions += "$($C.Cyn)[Mo]$($C.Rst)re"
             }
+            $actions += "$($C.Cyn)[M]$($C.Rst)anual Search"
             $actions += "$($C.Cyn)[S]$($C.Rst)kip"
             $actions += "$($C.Cyn)[?]$($C.Rst) Help"
             $actions += "$($C.Cyn)[0]$($C.Rst) Cancel"
@@ -526,6 +528,62 @@ function Resolve-TmdbMovie {
                 return $null
             }
             $pickTrimmed = $pick.Trim().ToLower()
+            # --- Manual Search ---
+            if ($pickTrimmed -eq 'm' -or $pickTrimmed -eq 'manual' -or $pickTrimmed -eq 'manual search') {
+                $manualCancelled = $false
+                while ($true) {
+                    Clear-Host
+                    Write-Host ''
+                    Write-Host "  $($C.Cyn)$($C.Bld)  MANUAL SEARCH$($C.Rst)  $($C.Dim)>  $FolderName$($C.Rst)"
+                    Write-Host "  $($C.Prp)==========================================$($C.Rst)"
+                    Write-Host "  $($C.Dim)  Enter any title to search TMDB directly. Enter 0 to go back.$($C.Rst)"
+                    Write-Host ''
+                    $mq = Read-Host '  Search query'
+                    if ($null -eq $mq) { $manualCancelled = $true; break }
+                    $mqTrim = $mq.Trim()
+                    if ($mqTrim -eq '0') { $manualCancelled = $true; break }
+                    if ([string]::IsNullOrWhiteSpace($mqTrim)) {
+                        Write-Host "  $($C.Red)  Please enter a title to search, or 0 to go back.$($C.Rst)"
+                        Start-Sleep -Milliseconds 1000
+                        continue
+                    }
+                    $manualQuery = $mqTrim
+                    Write-Host "  $($C.Dim)  Searching TMDB for: `"$manualQuery`"...$($C.Rst)"
+                    $results = @(Search-TmdbMovie -Query $manualQuery -Silent:$Silent)
+                    if ($results.Count -eq 0) {
+                        Write-Host "  $($C.Red)  No TMDB results found for: `"$manualQuery`"$($C.Rst)"
+                        Write-Host "  $($C.Dim)  Try a different title, or 0 to go back.$($C.Rst)"
+                        Start-Sleep -Milliseconds 1600
+                        continue
+                    }
+                    $showCount = [Math]::Min(10, $results.Count)
+                    break
+                }
+                if ($manualCancelled) {
+                    # Re-fetch the original auto-match list
+                    $results = @()
+                    if ($year) { $results = @(Search-TmdbMovie -Query $title -Year $year -Silent:$Silent) }
+                    if ($results.Count -eq 0) { $results = @(Search-TmdbMovie -Query $title -Silent:$Silent) }
+                    if ($results.Count -eq 0) {
+                        $words = $title -split '\s+'
+                        while ($words.Count -gt 1 -and $results.Count -eq 0) {
+                            $words = $words[0..($words.Count - 2)]
+                            $fallbackTitle = $words -join ' '
+                            if ($year) { $results = @(Search-TmdbMovie -Query $fallbackTitle -Year $year -Silent:$Silent) }
+                            if ($results.Count -eq 0) { $results = @(Search-TmdbMovie -Query $fallbackTitle -Silent:$Silent) }
+                        }
+                    }
+                    if ($results.Count -eq 0) {
+                        $Script:LastApiError = "No TMDB results found"
+                        Clear-Host
+                        return $null
+                    }
+                    $showCount = [Math]::Min(5, $results.Count)
+                }
+                continue
+            }
+
+            # --- Help ---
             if ($pickTrimmed -eq '?' -or $pickTrimmed -eq 'h' -or $pickTrimmed -eq 'help') {
                 Show-HelpScreen -MenuName 'Match'
                 continue
@@ -540,7 +598,7 @@ function Resolve-TmdbMovie {
                 Clear-Host
                 return $null
             }
-            if ($pickTrimmed -eq 'm' -or $pickTrimmed -eq 'more') {
+            if ($pickTrimmed -eq 'mo' -or $pickTrimmed -eq 'more') {
                 if ($showCount -lt $results.Count) {
                     $showCount = [Math]::Min($showCount + 5, $results.Count)
                 } else {
@@ -899,7 +957,7 @@ function Show-StartupDashboard {
 
         Clear-Host
         Write-Host ''
-        Write-Host "  $($C.Cyn)$($C.Bld)  MOVIE INFO BROWSER$($C.Rst)                        $($C.Dim)v1.1$($C.Rst)"
+        Write-Host "  $($C.Cyn)$($C.Bld)  MOVIE INFO BROWSER$($C.Rst)                        $($C.Dim)v1.2$($C.Rst)"
         Write-Host "  $($C.Prp)══════════════════════════════════════════════════$($C.Rst)"
         Write-Host ''
         Write-Host "  $($C.Cyn)  Library:    $($C.Wht)$TotalMovies $totalWord found$($C.Rst)"
@@ -972,9 +1030,11 @@ function Show-HelpScreen {
                 Write-Host ''
                 Write-Host "  $($C.Cyn)$($C.Bld)MULTI-SELECT COMMANDS$($C.Rst)"
                 Write-Host "  $($C.Prp)─────────────────────$($C.Rst)"
-                Write-Host "  $($C.Cyn)#$($C.Rst)          Toggle movie selection"
+                Write-Host "  $($C.Cyn)#$($C.Rst)          Toggle movie selection (ranges: 2-8, mixed: 1,3-5,9; always ordered ascending)"
                 Write-Host "  $($C.Cyn)Go$($C.Rst)         Confirm and view all selected movies"
                 Write-Host "  $($C.Cyn)E$($C.Rst)          Export info for selected movies to markdown"
+                Write-Host "  $($C.Cyn)Q$($C.Rst)          Toggle watch queue for all selected movies"
+                Write-Host "  $($C.Cyn)W$($C.Rst)          Toggle watched status for all selected movies"
                 Write-Host "  $($C.Cyn)N / P$($C.Rst)      Navigate pages (selections persist)"
                 Write-Host "  $($C.Cyn)0$($C.Rst)          Cancel and clear selections"
                 Write-Host ''
@@ -1067,7 +1127,9 @@ function Show-HelpScreen {
                 Write-Host "  $($C.Cyn)$($C.Bld)MOVIE MATCH RESOLUTION$($C.Rst)"
                 Write-Host "  $($C.Prp)────────────────────────$($C.Rst)"
                 Write-Host "  $($C.Cyn)#$($C.Rst)          Select movie from options list"
-                Write-Host "  $($C.Cyn)M$($C.Rst)          Show more results (next 5)"
+                Write-Host "  $($C.Cyn)Mo$($C.Rst)         Show more results (next page)"
+                Write-Host "  $($C.Cyn)M$($C.Rst)          Manual Search - type any title to search TMDB directly"
+                Write-Host "             (in the search box only a bare 0 goes back; any other text is searched)"
                 Write-Host "  $($C.Cyn)S$($C.Rst)          Skip movie (continue batch, logged as [info])"
                 Write-Host "  $($C.Cyn)? / H$($C.Rst)      This help screen"
                 Write-Host "  $($C.Cyn)0$($C.Rst)          Cancel (abort batch processing)"
@@ -2834,9 +2896,25 @@ function Show-SettingsMenu {
                 Write-Host "  $($C.Org)  including any watched/queued flags and TMDB metadata.$($C.Rst)"
                 Write-Host "  $($C.Dim)  To only clear flags on missing movies instead, use C in the Queue or Watched views.$($C.Rst)"
                 Write-Host ''
-                $confirm = Read-Host "  Delete entire cache entries for $($orphanedCount) movie(s) no longer in library? (y/n)"
-                if ($confirm.Trim() -ieq 'y') {
-                    return "clear-specific:$($orphanedKeys -join '|')"
+                Write-Host "  $($C.Cyn)  Missing cached entries ($orphanedCount):$($C.Rst)"
+                foreach ($oKey in ($orphanedKeys | Sort-Object)) {
+                    $oEntry = $CacheData[$oKey]
+                    if ($oEntry -and $oEntry.title) { $oTitle = $oEntry.title } else { $oTitle = $oKey }
+                    if ($oEntry -and $oEntry.release_date -and $oEntry.release_date.Length -ge 4) { $oYear = $oEntry.release_date.Substring(0, 4) } else { $oYear = '????' }
+                    Write-Host "    $($C.Wht)$oTitle$($C.Rst) $($C.Dim)($oYear)$($C.Rst)"
+                    if ($oEntry -and $oEntry.overview) {
+                        $oSyn = ($oEntry.overview -replace "`r?`n", ' ').Trim()
+                        if ($oSyn.Length -gt 90) { $oSyn = $oSyn.Substring(0, 90) + '...' }
+                        Write-Host "    $($C.Dim)L-- $oSyn$($C.Rst)"
+                    }
+                }
+                Write-Host ''
+                while ($true) {
+                    $confirm = Read-Host "  Delete entire cache entries for $($orphanedCount) movie(s) no longer in library? (y/n)"
+                    if ($null -eq $confirm) { $confirmTrimmed = '' } else { $confirmTrimmed = $confirm.Trim().ToLower() }
+                    if ($confirmTrimmed -eq 'y' -or $confirmTrimmed -eq 'yes') { return "clear-specific:$($orphanedKeys -join '|')" }
+                    if ($confirmTrimmed -eq 'n' -or $confirmTrimmed -eq 'no' -or $confirmTrimmed -eq '0') { break }
+                    Write-Host "  $($C.Red)  Please enter y, n, or 0 to cancel.$($C.Rst)"
                 }
                 break
             }
@@ -3672,9 +3750,9 @@ while ($true) {
             Write-Host "  $($C.Org)$($C.Bld)MULTI-SELECT MODE$($C.Rst)                          $($C.Org)$($SelectedMovies.Count) selected$($C.Rst)"
             if ($SelectedMovies.Count -gt 0) {
                 Write-Host "  $($C.Cyn)Selected movies:$($C.Rst)"
+                $sortedSelList = [System.Collections.Generic.List[PSCustomObject]]::new()
                 foreach ($selRel in $SelectedMovies) {
-                    # Look up number in current filtered list
-                    $num = -1
+                    $num = 999999
                     $isRec = $false
                     for ($j = 0; $j -lt $DisplayEntries.Count; $j++) {
                         if ($DisplayEntries[$j].RelPath -eq $selRel) {
@@ -3683,8 +3761,7 @@ while ($true) {
                             break
                         }
                     }
-                    # If not found in current DisplayEntries, look up in main Entries
-                    if ($num -eq -1) {
+                    if ($num -eq 999999) {
                         foreach ($ent in $Entries) {
                             if ($ent.RelPath -eq $selRel) {
                                 $isRec = $ent.IsRecursed
@@ -3692,12 +3769,20 @@ while ($true) {
                             }
                         }
                     }
+                    $sortedSelList.Add([PSCustomObject]@{ RelPath = $selRel; Num = $num; IsRecursed = $isRec })
+                }
+                $sortedSelList = @($sortedSelList | Sort-Object Num)
 
-                    if ($num -ne -1) {
+                foreach ($item in $sortedSelList) {
+                    $num = $item.Num
+                    $selRel = $item.RelPath
+                    $isRec = $item.IsRecursed
+
+                    if ($num -ne 999999) {
                         $numStr = $num.ToString().PadLeft($dispWidth, '0')
-                        Write-Host -NoNewline "    $($C.Dim)[$($C.Org)$numStr$($C.Dim)] - "
+                        Write-Host -NoNewline "    $($C.Grn)[$numStr]$($C.Rst) - "
                     } else {
-                        Write-Host -NoNewline "    $($C.Dim)[--] - "
+                        Write-Host -NoNewline "    $($C.Dim)[--]$($C.Rst) - "
                     }
 
                     if ($isRec) {
@@ -3737,6 +3822,8 @@ while ($true) {
                 $actions += "$($C.Cyn)[#]$($C.Rst) Toggle"
                 $actions += "$($C.Cyn)[Go]$($C.Rst) Confirm"
                 $actions += "$($C.Cyn)[E]$($C.Rst)xport Info Sel"
+                $actions += "Toggle $($C.Cyn)[Q]$($C.Rst)ueued"
+                $actions += "Toggle $($C.Cyn)[W]$($C.Rst)atched"
                 if ($CurrentPage -gt 1) { $actions += "$($C.Cyn)[First]$($C.Rst)" } else { $actions += "$($C.Dim)[First]$($C.Rst)" }
                 if ($CurrentPage -gt 1) { $actions += "$($C.Cyn)[P]$($C.Rst)rev" } else { $actions += "$($C.Dim)[P]rev$($C.Rst)" }
                 if ($CurrentPage -lt $TotalPages) { $actions += "$($C.Cyn)[N]$($C.Rst)ext" } else { $actions += "$($C.Dim)[N]ext$($C.Rst)" }
@@ -3869,6 +3956,8 @@ while ($true) {
                 $actions += "$($C.Cyn)[#]$($C.Rst) Toggle"
                 $actions += "$($C.Cyn)[Go]$($C.Rst) Confirm"
                 $actions += "$($C.Cyn)[E]$($C.Rst)xport Info Sel"
+                $actions += "Toggle $($C.Cyn)[Q]$($C.Rst)ueued"
+                $actions += "Toggle $($C.Cyn)[W]$($C.Rst)atched"
                 if ($CurrentPage -gt 1) { $actions += "$($C.Cyn)[First]$($C.Rst)" } else { $actions += "$($C.Dim)[First]$($C.Rst)" }
                 if ($CurrentPage -gt 1) { $actions += "$($C.Cyn)[P]$($C.Rst)rev" } else { $actions += "$($C.Dim)[P]rev$($C.Rst)" }
                 if ($CurrentPage -lt $TotalPages) { $actions += "$($C.Cyn)[N]$($C.Rst)ext" } else { $actions += "$($C.Dim)[N]ext$($C.Rst)" }
@@ -4161,15 +4250,31 @@ while ($true) {
                 switch ($exportChoiceTrimmed) {
                     '1' {
                         $validChoice = $true
-                        $useCachePrompt = Read-Host '  Use cached data for already-fetched movies? (y/n - n refetches all, watched/queued flags are preserved)'
-                        $forceRefetch = ($useCachePrompt.Trim() -ine 'y')
+                        while ($true) {
+                            $useCachePrompt = Read-Host '  Use cached data for already-fetched movies? (y/n - n refetches all, watched/queued flags are preserved)'
+                            if ($null -eq $useCachePrompt) { $useCacheTrimmed = '' } else { $useCacheTrimmed = $useCachePrompt.Trim().ToLower() }
+                            if ($useCacheTrimmed -eq 'y' -or $useCacheTrimmed -eq 'yes') { $forceRefetch = $false; break }
+                            if ($useCacheTrimmed -eq 'n' -or $useCacheTrimmed -eq 'no')  { $forceRefetch = $true;  break }
+                            if ($useCacheTrimmed -eq '0') { $forceRefetch = $null; break }  # cancel back to export menu
+                            Write-Host "  $($C.Red)  Please enter y, n, or 0 to cancel.$($C.Rst)"
+                        }
+                        if ($null -eq $forceRefetch) { break }  # user cancelled the cache prompt
+                        $forceRefetch = [bool]$forceRefetch
                         Start-BatchExport -EntriesToExport $Entries -CacheData $Cache -ExportMode 'cache-only' -ForceRefetch:$forceRefetch
                         $NeedsRefresh = $true
                     }
                     '2' {
                         $validChoice = $true
-                        $useCachePrompt = Read-Host '  Use cached data for already-fetched movies? (y/n - n refetches all, watched/queued flags are preserved)'
-                        $forceRefetch = ($useCachePrompt.Trim() -ine 'y')
+                        while ($true) {
+                            $useCachePrompt = Read-Host '  Use cached data for already-fetched movies? (y/n - n refetches all, watched/queued flags are preserved)'
+                            if ($null -eq $useCachePrompt) { $useCacheTrimmed = '' } else { $useCacheTrimmed = $useCachePrompt.Trim().ToLower() }
+                            if ($useCacheTrimmed -eq 'y' -or $useCacheTrimmed -eq 'yes') { $forceRefetch = $false; break }
+                            if ($useCacheTrimmed -eq 'n' -or $useCacheTrimmed -eq 'no')  { $forceRefetch = $true;  break }
+                            if ($useCacheTrimmed -eq '0') { $forceRefetch = $null; break }  # cancel back to export menu
+                            Write-Host "  $($C.Red)  Please enter y, n, or 0 to cancel.$($C.Rst)"
+                        }
+                        if ($null -eq $forceRefetch) { break }  # user cancelled the cache prompt
+                        $forceRefetch = [bool]$forceRefetch
                         Start-BatchExport -EntriesToExport $Entries -CacheData $Cache -ExportMode 'cache-and-md' -ForceRefetch:$forceRefetch
                         $NeedsRefresh = $true
                     }
@@ -4209,7 +4314,20 @@ while ($true) {
             if ($SelectedMovies.Count -eq 1) { $selWord = 'movie' } else { $selWord = 'movies' }
             Write-Host "  $($C.Cyn)$($C.Bld)  SELECTED MOVIES$($C.Rst)  $($C.Dim)($($SelectedMovies.Count) $selWord)$($C.Rst)"
 
+            # Sort selected movies in ascending order of list index
+            $sortedGoList = [System.Collections.Generic.List[string]]::new()
+            foreach ($entry in $DisplayEntries) {
+                if ($SelectedMovies.Contains($entry.RelPath)) {
+                    $sortedGoList.Add($entry.RelPath)
+                }
+            }
             foreach ($selRel in $SelectedMovies) {
+                if (-not $sortedGoList.Contains($selRel)) {
+                    $sortedGoList.Add($selRel)
+                }
+            }
+
+            foreach ($selRel in $sortedGoList) {
                 $details = $null
                 if ($Cache.ContainsKey($selRel)) {
                     $details = $Cache[$selRel]
@@ -4241,6 +4359,66 @@ while ($true) {
             continue
         }
 
+        # --- Toggle queued for all selected ---
+        if ($inputTrimmed -ieq 'q' -or $inputTrimmed -ieq 'queue') {
+            if ($SelectedMovies.Count -eq 0) {
+                Write-Host ''
+                Write-Host "$($C.Red)  No movies selected. Pick some numbers first.$($C.Rst)"
+                $script:SuppressDelay = $true
+                Start-Sleep -Milliseconds 1200
+                continue
+            }
+            $qAdded = 0
+            $qRemoved = 0
+            foreach ($selRel in @($SelectedMovies)) {
+                $qDetails = $null
+                if ($Cache.ContainsKey($selRel)) { $qDetails = $Cache[$selRel] } else { $qDetails = Resolve-TmdbMovie -FolderName $selRel }
+                if ($qDetails) {
+                    $wasQueued = ($qDetails.queued -eq $true)
+                    $qDetails | Add-Member -NotePropertyName 'queued' -NotePropertyValue (-not $wasQueued) -Force
+                    $Cache[$selRel] = $qDetails
+                    if ($wasQueued) { $qRemoved++ } else { $qAdded++ }
+                }
+            }
+            Save-Cache -CacheData $Cache
+            $NeedsRefresh = $true
+            Write-Host ''
+            Write-Host "  $($C.Grn)  Toggled queued: $qAdded added, $qRemoved removed.$($C.Rst)"
+            $script:SuppressDelay = $true
+            Start-Sleep -Milliseconds 1200
+            continue
+        }
+
+        # --- Toggle watched for all selected ---
+        if ($inputTrimmed -ieq 'w' -or $inputTrimmed -ieq 'watched') {
+            if ($SelectedMovies.Count -eq 0) {
+                Write-Host ''
+                Write-Host "$($C.Red)  No movies selected. Pick some numbers first.$($C.Rst)"
+                $script:SuppressDelay = $true
+                Start-Sleep -Milliseconds 1200
+                continue
+            }
+            $wAdded = 0
+            $wRemoved = 0
+            foreach ($selRel in @($SelectedMovies)) {
+                $wDetails = $null
+                if ($Cache.ContainsKey($selRel)) { $wDetails = $Cache[$selRel] } else { $wDetails = Resolve-TmdbMovie -FolderName $selRel }
+                if ($wDetails) {
+                    $wasWatched = ($wDetails.watched -eq $true)
+                    $wDetails | Add-Member -NotePropertyName 'watched' -NotePropertyValue (-not $wasWatched) -Force
+                    $Cache[$selRel] = $wDetails
+                    if ($wasWatched) { $wRemoved++ } else { $wAdded++ }
+                }
+            }
+            Save-Cache -CacheData $Cache
+            $NeedsRefresh = $true
+            Write-Host ''
+            Write-Host "  $($C.Grn)  Toggled watched: $wAdded added, $wRemoved removed.$($C.Rst)"
+            $script:SuppressDelay = $true
+            Start-Sleep -Milliseconds 1200
+            continue
+        }
+
         # --- Export selected ---
         if ($inputTrimmed -ieq 'e' -or $inputTrimmed -ieq 'export') {
             if ($SelectedMovies.Count -eq 0) {
@@ -4265,7 +4443,70 @@ while ($true) {
         }
     }
 
-    # ========== NUMBER INPUT ==========
+    # ========== RANGE / MULTI-NUMBER SELECTION (e.g. 2-8, 1,3-5,9) ==========
+    if ($inputTrimmed -match '[,\-]') {
+        if (-not $MultiSelectMode) {
+            Write-Host ''
+            Write-Host "$($C.Red)  Range selection is only available in multi-select mode. Press M first.$($C.Rst)"
+            $script:SuppressDelay = $true
+            Start-Sleep -Milliseconds 1400
+            continue
+        }
+        if ($dispTotal -eq 0) {
+            Write-Host ''
+            Write-Host "$($C.Red)  No movies in the current view to select.$($C.Rst)"
+            $script:SuppressDelay = $true
+            Start-Sleep -Milliseconds 1200
+            continue
+        }
+        $rangeNums = [System.Collections.Generic.HashSet[int]]::new()
+        $rangeError = $null
+        $rangeParts = @($inputTrimmed -split ',' | ForEach-Object { $_.Trim() })
+        foreach ($rPart in $rangeParts) {
+            if ($rangeError) { break }
+            if ([string]::IsNullOrWhiteSpace($rPart)) { $rangeError = "Empty entry. Use numbers and ranges like 1,3-5,9. Valid numbers: 1-$dispTotal."; break }
+            if ($rPart -match '^-' -or $rPart -match '-$') { $rangeError = "Open-ended ranges are not allowed ('$rPart'). Use a start and end like 2-8."; break }
+            if ($rPart -match '-') {
+                $rBounds = $rPart -split '-'
+                if ($rBounds.Count -ne 2) { $rangeError = "Invalid range format ('$rPart'). Use numbers and ranges like 1,3-5,9."; break }
+                $rStart = 0; $rEnd = 0
+                $p1 = [int]::TryParse($rBounds[0], [ref]$rStart)
+                $p2 = [int]::TryParse($rBounds[1], [ref]$rEnd)
+                if (-not $p1 -or -not $p2) { $rangeError = "Invalid range format ('$rPart'). Use numbers and ranges like 1,3-5,9."; break }
+                if ($rStart -gt $rEnd) { $rangeError = "Reversed range '$rPart'. Use the smaller number first, e.g. $rEnd-$rStart."; break }
+                if ($rStart -lt 1 -or $rEnd -gt $dispTotal) { $rangeError = "Range '$rPart' is out of bounds. Valid numbers: 1-$dispTotal."; break }
+                for ($rn = $rStart; $rn -le $rEnd; $rn++) { [void]$rangeNums.Add($rn) }
+                continue
+            }
+            $sn = 0
+            if ([int]::TryParse($rPart, [ref]$sn)) {
+                if ($sn -lt 1 -or $sn -gt $dispTotal) { $rangeError = "Number '$rPart' is out of bounds. Valid numbers: 1-$dispTotal."; break }
+                [void]$rangeNums.Add($sn)
+                continue
+            }
+            $rangeError = "Invalid token '$rPart'. Use numbers and ranges like 1,3-5,9. Valid numbers: 1-$dispTotal."
+            break
+        }
+
+        if ($rangeError) {
+            Write-Host ''
+            Write-Host "$($C.Red)  $rangeError$($C.Rst)"
+            $script:SuppressDelay = $true
+            Start-Sleep -Milliseconds 1400
+            continue
+        }
+
+        foreach ($rn in $rangeNums) {
+            $rRel = $DisplayEntries[$rn - 1].RelPath
+            if ($SelectedMovies.Contains($rRel)) {
+                [void]$SelectedMovies.Remove($rRel)
+            } else {
+                [void]$SelectedMovies.Add($rRel)
+            }
+        }
+        $NeedsRefresh = $true
+        continue
+    }
     $selNum = 0
     if ([int]::TryParse($inputTrimmed, [ref]$selNum)) {
         if ($selNum -lt 1 -or $selNum -gt $dispTotal) {
@@ -4545,8 +4786,8 @@ while ($true) {
         }
     } else {
         if ([string]::IsNullOrWhiteSpace($inputTrimmed)) {
-            # Empty input - just re-prompt, no full re-render
-            $SkipRender = $true
+            # Empty input - silently re-render the current page (page/filter/sort state unchanged)
+            $NeedsRefresh = $true
         } else {
             Write-Host ''
             Write-Host "$($C.Red)  Unknown command: `"$inputTrimmed`". Press ? for help.$($C.Rst)"
