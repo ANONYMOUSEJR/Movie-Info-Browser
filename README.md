@@ -2,7 +2,7 @@
 
 MovieInfoBrowser is an interactive, colorized PowerShell console utility designed for cataloging, searching, and managing local movie directories. It integrates with The Movie Database (TMDB) API to fetch metadata, cache it locally, and provide a feature-rich terminal user interface.
 
-## What's New in v1.1
+## What's New in v1.2
 
 - **Similar-movie lookup**: interactive, browsable TMDB suggestion list — results are never written to your local cache
 - **Post-play action menu**: mark watched, toggle queue, play another file, or find similar movies right after your player exits
@@ -17,7 +17,7 @@ MovieInfoBrowser is an interactive, colorized PowerShell console utility designe
 - **Local JSON Caching**: Stores metadata locally to speed up cataloging and avoid redundant network requests.
 - **Similar Movie Discovery**: Press `S` on any detail view to pull TMDB's similar-movie suggestions into an interactive pick-list. Open a suggestion's full details, jump back to the list, and pick another — suggestion results are fetched live and never written to your cache.
 - **Poster Viewer**: Press `Po` on a detail view to open the movie's poster (w780) in a resizable desktop window.
-- **Smart Disambiguation**: Interactive search resolution that prompts the user for matches on low-confidence folders, featuring an optional unattended auto-pick mode for batch imports.
+- **Smart Disambiguation**: Interactive search resolution that prompts the user for matches on low-confidence folders, featuring an optional unattended auto-pick mode for batch imports. If the auto-matches aren't right, press `M` for **Manual Search** to type any title and search TMDB directly (each result shows title, release date, and a short synopsis; more than 10 results page with a `Show more` option; only a bare `0` in the search box goes back, so titles starting with `0` like `007` still search).
 - **Library Statistics**: Displays key metrics including average ratings, oldest and newest movies, total runtime breakdown, and a horizontal bar chart illustrating genre distribution. When every movie in the library is already cached, the export option is greyed out and blocked with an explanatory message.
 - **Batch Exporting**: Generates detailed Markdown reports (`MovieInfoReport.md`) cataloging your entire library. Force-refetch mode always preserves watched/queued flags, and failed re-fetches keep the old cache entry. Press **Escape** at any point to cancel a running batch cleanly; completed exports report total elapsed time and a per-movie average.
 - **Watch Queue & Watched List**: Dedicated full-screen views for both the watch queue (`Q`) and the watched list (`W`), with total runtimes, greyed-out `[MISSING]` entries for movies no longer on disk, and bulk management:
@@ -111,8 +111,8 @@ All imports are additive: they only ever add flags, never remove them.
 - **0**: Go back to the movie list.
 
 ### Batch Operations
-- **M**: Toggle multi-select mode. Mark individual movies and press `Go` to view or `E` to export the selection.
-- **E** (`[E]xport Info`): Trigger batch export from the main list. When asked "Use cached data for already-fetched movies?", answering `n` force-refetches everything from TMDB — watched/queued flags are carried over onto the fresh data, and any movie that fails to re-fetch keeps its old cache entry. Press **Escape** at any point during the batch to cancel cleanly; finished exports report total elapsed time and a per-movie average.
+- **M**: Toggle multi-select mode. Mark individual movies (supports ranges: `2-8`, or mixed like `1,3-5,9`; selections are always displayed and processed in ascending order) and press `Go` to view or `E` to export the selection. Use `Q` to toggle the watch queue or `W` to toggle watched status for all selected movies at once (true toggle - already-flagged movies are unflagged; you stay in multi-select mode with your selection kept).
+- **E** (`[E]xport Info`): Trigger batch export from the main list. When asked "Use cached data for already-fetched movies?", answering `n` force-refetches everything from TMDB (empty or invalid input re-prompts with a hint; `0` cancels) — watched/queued flags are carried over onto the fresh data, and any movie that fails to re-fetch keeps its old cache entry. Press **Escape** at any point during the batch to cancel cleanly; finished exports report total elapsed time and a per-movie average.
 
 ## Troubleshooting
 
