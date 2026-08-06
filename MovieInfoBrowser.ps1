@@ -363,16 +363,31 @@ function Search-TmdbMovie {
     )
     $yearVal = ''
     if ($Year) { $yearVal = $Year }
-    $params = Get-TmdbRequestParams -Path 'search/movie' -QueryParams @{
+    $params = Get-TmdbRequestParams -Path 'search/multi' -QueryParams @{
         query          = $Query
         language       = 'en-US'
         page           = '1'
         include_adult  = 'false'
-        year           = $yearVal
     }
     try {
         $response = Invoke-RestMethod -Uri $params.Uri -Headers $params.Headers -Method Get -TimeoutSec 15
-        return @($response.results)
+        $results = [System.Collections.Generic.List[PSCustomObject]]::new()
+        if ($response.results) {
+            foreach ($item in $response.results) {
+                if ($item.media_type -eq 'person') { continue }
+                if (-not $item.title -and $item.name) {
+                    $item | Add-Member -NotePropertyName 'title' -NotePropertyValue $item.name -Force
+                }
+                if (-not $item.release_date -and $item.first_air_date) {
+                    $item | Add-Member -NotePropertyName 'release_date' -NotePropertyValue $item.first_air_date -Force
+                }
+                if (-not $item.media_type) {
+                    $item | Add-Member -NotePropertyName 'media_type' -NotePropertyValue 'movie' -Force
+                }
+                $results.Add($item)
+            }
+        }
+        return @($results)
     } catch {
         $Script:LastApiError = $_.Exception.Message
         if (-not $Silent) {
@@ -386,12 +401,27 @@ function Search-TmdbMovie {
 # TMDB API: Get full movie details by ID
 # ============================================================
 function Get-TmdbMovieDetails {
-    param([int]$MovieId, [switch]$Silent)
-    $params = Get-TmdbRequestParams -Path "movie/$MovieId" -QueryParams @{
+    param([int]$MovieId, [string]$MediaType = 'movie', [switch]$Silent)
+    $apiPath = "movie/$MovieId"
+    if ($MediaType -eq 'tv') {
+        $apiPath = "tv/$MovieId"
+    }
+    $params = Get-TmdbRequestParams -Path $apiPath -QueryParams @{
         language = 'en-US'
     }
     try {
         $response = Invoke-RestMethod -Uri $params.Uri -Headers $params.Headers -Method Get -TimeoutSec 15
+        if ($response) {
+            if (-not $response.title -and $response.name) {
+                $response | Add-Member -NotePropertyName 'title' -NotePropertyValue $response.name -Force
+            }
+            if (-not $response.release_date -and $response.first_air_date) {
+                $response | Add-Member -NotePropertyName 'release_date' -NotePropertyValue $response.first_air_date -Force
+            }
+            if (-not $response.runtime -and $response.episode_run_time -and $response.episode_run_time.Count -gt 0) {
+                $response | Add-Member -NotePropertyName 'runtime' -NotePropertyValue $response.episode_run_time[0] -Force
+            }
+        }
         return $response
     } catch {
         $Script:LastApiError = $_.Exception.Message
@@ -464,6 +494,7 @@ function Resolve-TmdbMovie {
     }
 
     $selectedId = $null
+    $selectedType = 'movie'
     $topResult = $results[0]
     $topTitle  = $topResult.title
     $isConfident = $false
@@ -479,15 +510,18 @@ function Resolve-TmdbMovie {
     if ($results.Count -eq 1) {
         # Only one result returned - auto-select it and bypass the prompt
         $selectedId = $topResult.id
+        if ($topResult.media_type) { $selectedType = $topResult.media_type }
         if ($topResult.release_date -and $topResult.release_date.Length -ge 4) { $releaseYear = $topResult.release_date.Substring(0, 4) } else { $releaseYear = '????' }
         if (-not $Silent) { Write-Host "$($C.Dim)  Matched (only result): $($topResult.title) ($releaseYear)$($C.Rst)" }
     } elseif ($isConfident -and -not $ForceRefresh) {
         $selectedId = $topResult.id
+        if ($topResult.media_type) { $selectedType = $topResult.media_type }
         if ($topResult.release_date -and $topResult.release_date.Length -ge 4) { $releaseYear = $topResult.release_date.Substring(0, 4) } else { $releaseYear = '????' }
         if (-not $Silent) { Write-Host "$($C.Dim)  Matched: $($topResult.title) ($releaseYear)$($C.Rst)" }
     } elseif ($Unattended) {
         # Auto-pick top result
         $selectedId = $topResult.id
+        if ($topResult.media_type) { $selectedType = $topResult.media_type }
     } else {
         $showCount = [Math]::Min(5, $results.Count)
         $manualQuery = ''
@@ -609,7 +643,9 @@ function Resolve-TmdbMovie {
             }
             $pickNum = 0
             if ([int]::TryParse($pickTrimmed, [ref]$pickNum) -and $pickNum -ge 1 -and $pickNum -le $showCount) {
-                $selectedId = $results[$pickNum - 1].id
+                $selObj = $results[$pickNum - 1]
+                $selectedId = $selObj.id
+                if ($selObj.media_type) { $selectedType = $selObj.media_type }
                 Clear-Host
                 break
             }
@@ -619,7 +655,7 @@ function Resolve-TmdbMovie {
     }
 
     if (-not $Silent) { Write-Host "$($C.Dim)  Fetching details...$($C.Rst)" }
-    $details = Get-TmdbMovieDetails -MovieId $selectedId -Silent:$Silent
+    $details = Get-TmdbMovieDetails -MovieId $selectedId -MediaType $selectedType -Silent:$Silent
     if (-not $details) {
         if (-not $Silent) { Write-Host "$($C.Red)  Failed to fetch movie details from TMDB.$($C.Rst)" }
         return $null
