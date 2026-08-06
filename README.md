@@ -4,6 +4,8 @@ MovieInfoBrowser is an interactive, colorized PowerShell console utility designe
 
 ## What's New in v1.2
 
+- **Multi-search support**: search now queries TMDB Movies, TV Shows, Miniseries, and Documentaries (`search/multi`), expanding search coverage across all media types
+- **Interactive `[Re]fresh` & Re-match**: pressing `Re` on a movie details screen or re-matching via Settings always opens the match resolution picker, providing direct access to **Manual Search (`M`)**
 - **Similar-movie lookup**: interactive, browsable TMDB suggestion list — results are never written to your local cache
 - **Post-play action menu**: mark watched, toggle queue, play another file, or find similar movies right after your player exits
 - **Poster viewer**: open the TMDB poster in a desktop window from any detail screen
@@ -101,7 +103,7 @@ Dragging a `MIB_*.json` list export onto the terminal window while at the **star
 All imports are additive: they only ever add flags, never remove them.
 
 ### Movie Details Screen
-- **Re / Refresh**: Force update/overwrite the movie's TMDB metadata (watched/queued flags are preserved).
+- **Re / Refresh**: Force update/overwrite the movie's TMDB metadata (watched/queued flags are preserved) — opens the match resolution picker so you can confirm the current match, pick another result, or press `M` for **Manual Search**.
 - **W / Watched**: Toggle the movie's watched status.
 - **Q / Queue**: Toggle watch queue status.
 - **S / Sim**: Fetch similar movies from TMDB into an interactive pick-list — open a suggestion's details, then return to the list to pick another. Suggestions are never written to cache.
